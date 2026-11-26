@@ -1,0 +1,159 @@
+/* Simulador SEAS — estilos da aba Simulação.
+   Escopo: #painel-simulacao. Não altera as tabelas oficiais. */
+
+#painel-simulacao[hidden]{display:none!important}
+#painel-simulacao{--sim-azul:#1f4e78;--sim-azul2:#2a6aa8;--sim-borda:#d8e1eb;
+  --sim-fundo:#f7f9fc;--sim-aviso:#fff8e6;--sim-erro:#fdecec;--sim-ok:#eef7ea;
+  color:#222;font-size:13.5px;line-height:1.45;margin:16px 0 40px}
+#painel-simulacao *{box-sizing:border-box}
+#painel-simulacao h2{font-size:19px;margin:0 0 4px;border:0;padding:0}
+#painel-simulacao h3{font-size:14.5px;margin:0 0 8px;border:0;padding:0;color:#1f4e78}
+#painel-simulacao h4{font-size:13px;margin:14px 0 6px;color:#33557a}
+#painel-simulacao p{margin:6px 0}
+#painel-simulacao a{color:#1f4e78}
+
+.modobar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+  padding:8px 10px;background:#eef3f9;border-bottom:1px solid #cfdae7}
+.modobar .tit{font-size:13px;font-weight:700;color:#1f4e78;margin-right:4px}
+.modo{font:inherit;font-size:13.5px;padding:6px 14px;border:1px solid #b9c8d8;
+  background:#fff;color:#1f4e78;border-radius:5px;cursor:pointer;font-weight:600}
+.modo:hover{background:#e7eef7}
+.modo.ativo{background:#1f4e78;border-color:#1f4e78;color:#fff}
+.modo .n{font-size:11.5px;background:#dde7f2;border-radius:9px;padding:1px 7px;
+  color:#33557a;margin-left:6px}
+.modo.ativo .n{background:#2f6aa8;color:#fff}
+
+.sim-top{background:#fff;border-bottom:1px solid var(--sim-borda);padding:10px 2px 12px;
+  display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.sim-top .sim-titulo{flex:1 1 420px}
+.sim-top .sim-acoes{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sim-top .sim-acoes input[type=text]{min-width:220px;padding:6px 9px;border:1px solid #b9c8d8;border-radius:4px;font:inherit}
+.sim-sub{color:#666;font-size:12.5px;margin-top:3px}
+
+.sim-nav{position:sticky;top:0;z-index:80;display:flex;gap:2px;flex-wrap:wrap;
+  background:#fff;border-bottom:2px solid #1f4e78;padding:6px 0;margin-bottom:12px;
+  box-shadow:0 1px 5px rgba(0,0,0,.08)}
+.sim-nav button{font:inherit;font-size:13px;padding:6px 12px;border:1px solid transparent;
+  background:transparent;color:#33557a;border-radius:4px;cursor:pointer;font-weight:600}
+.sim-nav button:hover{background:#eef3f9}
+.sim-nav button.ativo{background:#1f4e78;color:#fff}
+
+.sim-secao{display:none}
+.sim-secao.ativo{display:block}
+
+.sim-card{background:#fff;border:1px solid var(--sim-borda);border-radius:6px;
+  padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.sim-card.destaque{border-left:6px solid #1f4e78;background:#fbfdff}
+.sim-card.perigo{border-left:6px solid #b32234;background:#fffafa}
+.sim-card.ok{border-left:6px solid #2f6b21;background:#fbfdf9}
+
+.sim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 14px}
+.sim-grid.estreito{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.sim-campo{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sim-campo>label,.sim-campo .rotulo{font-size:12px;font-weight:700;color:#33557a}
+.sim-campo input[type=number],.sim-campo input[type=text],.sim-campo input[type=search],
+.sim-campo select,.sim-campo textarea{
+  font:inherit;font-size:13px;padding:6px 8px;border:1px solid #b9c8d8;border-radius:4px;
+  background:#fff;color:#222;min-width:0;width:100%}
+.sim-campo textarea{min-height:58px;resize:vertical}
+.sim-campo .dica{font-size:11.5px;color:#777;line-height:1.35}
+.sim-check{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;color:#333;cursor:pointer}
+.sim-check input{margin-top:2px}
+.sim-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sim-inline>*{flex:0 0 auto}
+
+.sim-btn{font:inherit;font-size:12.5px;padding:6px 11px;border:1px solid #b9c8d8;
+  background:#f4f7fb;color:#1f4e78;border-radius:4px;cursor:pointer;font-weight:700;
+  display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.sim-btn:hover{background:#e7eef7}
+.sim-btn.primario{background:#1f4e78;border-color:#1f4e78;color:#fff}
+.sim-btn.primario:hover{background:#2a6aa8}
+.sim-btn.perigo{background:#fff;border-color:#e0a6ae;color:#b32234}
+.sim-btn.perigo:hover{background:#fdecec}
+.sim-btn.pequeno{font-size:11.5px;padding:3px 7px}
+.sim-btn:disabled{opacity:.5;cursor:not-allowed}
+
+.sim-alerta{border:1px solid #e6d9a8;background:var(--sim-aviso);border-left:5px solid #c9a227;
+  padding:8px 11px;border-radius:4px;margin:8px 0;font-size:12.5px}
+.sim-alerta.erro{border-color:#eab3b9;background:var(--sim-erro);border-left-color:#b32234}
+.sim-alerta.ok{border-color:#bcd9ae;background:var(--sim-ok);border-left-color:#2f6b21}
+.sim-alerta.info{border-color:#b9cfe6;background:#f2f7fd;border-left-color:#1f4e78}
+.sim-alerta ul{margin:5px 0 0 18px;padding:0}
+.sim-alerta li{margin:2px 0;font-size:12.5px}
+
+.sim-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:8px 0 12px}
+.sim-kpi{border:1px solid var(--sim-borda);background:#fff;border-radius:5px;padding:8px 10px}
+.sim-kpi .rot{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.03em}
+.sim-kpi .val{font-size:20px;font-weight:800;color:#1f4e78;line-height:1.2}
+.sim-kpi .val.pequeno{font-size:15px}
+.sim-kpi .obs{font-size:11px;color:#777}
+
+.sim-scroll{max-height:540px;overflow:auto;border:1px solid var(--sim-borda);border-radius:5px;margin-top:6px}
+.sim-tabela{width:100%;border-collapse:collapse;font-size:12.5px;margin:0}
+.sim-tabela th{position:sticky;top:0;z-index:2;background:#1f4e78;color:#fff;padding:6px 7px;
+  text-align:left;white-space:nowrap;font-size:11.5px}
+.sim-tabela td{padding:5px 7px;border-bottom:1px solid #e6e6e6;vertical-align:top}
+.sim-tabela tr:nth-child(even){background:#f7f9fc}
+.sim-tabela td.n,.sim-tabela th.n{text-align:center;white-space:nowrap}
+.sim-tabela tr.sim-oculto{display:none}
+.sim-tabela .nome{font-weight:600}
+.sim-tabela .just{max-width:360px;font-size:11.5px;color:#555}
+.sim-tabela details summary{cursor:pointer;color:#1f4e78;font-weight:600;font-size:11.5px}
+.sim-tabela details div{margin-top:4px;white-space:pre-wrap}
+
+.sim-badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;white-space:nowrap}
+.sim-badge.ad{background:#e3ecf8;color:#1f4e78}
+.sim-badge.neg{background:#efe2f8;color:#6b2d91}
+.sim-badge.pcd{background:#fce4d6;color:#9c3b00}
+.sim-badge.mulher{background:#fde7f0;color:#a61b5c}
+.sim-badge.geral{background:#eef0f2;color:#555}
+.sim-badge.rem{background:#fff3cd;color:#8a6d00}
+.sim-badge.oficial{background:#fce4d6;color:#9c3b00}
+.sim-badge.ok{background:#e2efda;color:#2f6b21}
+.sim-badge.des{background:#fbe5e6;color:#b32234}
+
+.sim-lista{max-height:360px;overflow:auto;border:1px solid var(--sim-borda);border-radius:5px;background:#fff}
+.sim-linha{display:flex;gap:8px;align-items:center;justify-content:space-between;
+  padding:6px 9px;border-bottom:1px solid #eef1f4;font-size:12.5px}
+.sim-linha:last-child{border-bottom:0}
+.sim-linha .quem{min-width:0;flex:1}
+.sim-linha .quem b{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sim-linha .quem span{color:#666;font-size:11.5px}
+.sim-linha .acoes{display:flex;gap:4px;flex:0 0 auto}
+
+.sim-vazio{color:#777;font-style:italic;padding:10px 2px}
+.sim-sep{height:1px;background:var(--sim-borda);margin:12px 0}
+.sim-mini{font-size:11.5px;color:#666}
+.sim-tag{display:inline-block;border:1px solid #cfdae7;background:#f4f7fb;color:#33557a;
+  border-radius:3px;padding:1px 6px;font-size:11px;margin:0 3px 3px 0}
+
+.sim-comparacao table{margin-top:6px}
+.sim-comparacao .num{font-variant-numeric:tabular-nums}
+.sim-pos{color:#2f6b21;font-weight:700}
+.sim-neg{color:#b32234;font-weight:700}
+
+.sim-timeline{border-left:3px solid #cfdae7;margin:8px 0 0 8px;padding:0 0 0 12px}
+.sim-timeline .item{position:relative;margin:0 0 10px}
+.sim-timeline .item:before{content:"";position:absolute;left:-18px;top:4px;width:9px;height:9px;
+  border-radius:50%;background:#1f4e78;border:2px solid #fff;box-shadow:0 0 0 1px #1f4e78}
+.sim-timeline .item.nao:before{background:#bbb;box-shadow:0 0 0 1px #bbb}
+
+.sim-detalhe-cand{border:1px solid var(--sim-borda);border-radius:5px;padding:10px 12px;margin:0 0 10px;background:#fff}
+.sim-detalhe-cand h4{margin:0 0 4px}
+
+.sim-toast{position:fixed;right:18px;bottom:18px;z-index:120;max-width:420px;
+  background:#1f4e78;color:#fff;padding:10px 14px;border-radius:5px;font-size:13px;
+  box-shadow:0 3px 12px rgba(0,0,0,.25);display:none}
+.sim-toast.on{display:block}
+.sim-toast.erro{background:#b32234}
+.sim-toast.ok{background:#2f6b21}
+
+@media (max-width:700px){
+  .sim-top{padding:8px 0}
+  .sim-top .sim-acoes{width:100%}
+  .sim-top .sim-acoes input[type=text]{min-width:0;flex:1 1 160px}
+  .sim-grid{grid-template-columns:1fr}
+  .sim-nav button{font-size:12px;padding:5px 9px}
+  #painel-simulacao{font-size:13px}
+  .sim-kpi .val{font-size:17px}
+}

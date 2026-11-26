@@ -1,0 +1,12 @@
+{
+  "name": "simulador-seas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulador estático de classificações, vagas, turmas e convocações do Código 10 SEAS",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
