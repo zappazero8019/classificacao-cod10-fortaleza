@@ -11,7 +11,7 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
 - **Configuração enxuta**: modo, cidade, quantidade de turmas simuladas, **total de vagas do concurso no Modo B** (ou ampla legada), percentuais de ampla/negros/PcD e observação.
 - **Critério único de ordem**: sempre a classificação geral oficial (maior nota para menor nota), com os desempates já presentes na tabela. Não há critérios alternativos na configuração.
 - **Sem reserva feminina**: não há percentual de mulheres, marcação manual de candidatas, subcota feminina, indicadores ou relatórios relacionados.
-- **Resultados**: histórico por turma, lista nominal com `posição/total` da modalidade, não convocados, desistentes, contagem por modalidade, saldo acumulado, duplicidades, auditoria individual e comparação de cenários.
+- **Resultados**: histórico por turma, lista nominal com `posição/total` da modalidade efetiva e com a situação racial/modalidade, não convocados, desistentes, contagem por modalidade, saldo acumulado, duplicidades, auditoria individual e comparação de cenários. Um negro aprovado na ampla continua identificado como negro, mas não consome vaga reservada (itens 74 e 144).
 - **Cenários**: salvar, abrir, duplicar, excluir e comparar no `localStorage` do navegador, sem envio a servidor.
 
 ## 2. Como usar
@@ -26,7 +26,7 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
    - ajuste os percentuais padrão **75% ampla / 20% negros / 5% PcD**, se desejar;
    - confira o **Plano calculado** antes de gerar.
 5. Clique em **Gerar simulação**. As convocações anteriores do cenário são recalculadas com a configuração atual.
-6. Em **Resultados por turma**, alterne entre o acumulado e cada turma; a coluna **Pos. modalidade** mostra `posição/total` da modalidade, sem substituir a classificação geral. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para saber por que o candidato foi ou não convocado, incluindo sua posição por modalidade.
+6. Em **Resultados por turma**, alterne entre o acumulado e cada turma; a coluna **Pos. modalidade** mostra `posição/total` da modalidade efetiva, sem substituir a classificação geral. A coluna **Situação** distingue `Ampla — negro aprovado pela ampla` de `Negro — vaga reservada`; o filtro **Negros** inclui ambos. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para ver classificação geral, posição na lista negra, modalidade efetiva e se a vaga reservada foi consumida.
 7. Em **Cenários**, selecione pelo menos dois cenários e compare. Use **Salvar**, **Novo**, **Duplicar**, **Abrir** e **Excluir** conforme necessário.
 
 ### 2.1 Modo A
@@ -146,6 +146,18 @@ Se a cota de uma modalidade exceder seu saldo, ela é limitada e o excedente pas
 - Desistentes não são convocados.
 - Um pedido já convocado em uma turma nunca aparece em outra.
 
+A alocação segue sempre a classificação geral e acontece nesta ordem: primeiro as vagas de ampla (`AD`) são preenchidas pelos primeiros candidatos elegíveis, inclusive negros e PcD; depois as vagas de negros (`NEG`) são preenchidas pelos candidatos negros seguintes, e por fim as de PcD. Um pedido já alocado é removido do pool, de modo que nenhum candidato é contabilizado duas vezes.
+
+**Aproveitamento de negros na ampla** — identidade racial e modalidade efetiva são campos distintos:
+
+| Situação do candidato negro | Modalidade efetiva | Consome reserva? | Situação exibida |
+|---|---|---|---|
+| Classificação suficiente para uma vaga da ampla | `AD` | Não | `Ampla — negro aprovado pela ampla` |
+| Fora da ampla, dentro da reserva de negros | `NEG` | Sim | `Negro — vaga reservada` |
+| Fora das duas classificações | — | Não | não convocado |
+
+O candidato da primeira linha continua na relação de negros (inclusive no filtro **Negros** da lista de resultados), mas sua vaga é debitada da ampla; a reserva de negros só é debitada na segunda linha. Exemplo com `totalVagas = 20` (75/20/5 → `15 AD / 4 NEG / 1 PCD`): negros nas posições gerais 1 e 3 ocupam vagas da ampla; negros nas posições 16 a 19 ocupam a reserva; um negro na posição 30 não é convocado. O saldo final é `0/0/0` e o total de convocados é 20.
+
 ### 4.4 Reversão de reservas não preenchidas
 
 Se uma reserva não for preenchida por falta de candidatos elegíveis, a vaga reverte para a ampla, respeitando o limite da ampla e a classificação geral (itens 71 e 76). A justificativa do candidato registra `REMANESCENTE`.
@@ -153,6 +165,8 @@ Se uma reserva não for preenchida por falta de candidatos elegíveis, a vaga re
 ### 4.5 Modalidade efetiva da T1 oficial
 
 A T1 publicada informa o bloco de publicação e a coluna `VAGA`. Quando um candidato do bloco de negros aparece em vaga de ampla, prevalece a **vaga efetiva** (`AD`), conforme item 74; a justificativa explica a divergência. A T1 não é recalculada.
+
+Em Fortaleza, a T1 oficial tem 375 nomes: 62 candidatos negros ocupam vaga de ampla e 49 ocupam vaga reservada. Portanto o saldo de negros após a T1 é `136 − 49 = 87` — os 62 negros da ampla **não** são descontados da reserva. As turmas seguintes usam a classificação geral e não repetem os pedidos já convocados; com duas turmas adicionais, o saldo final das três modalidades é zero.
 
 ### 4.6 Controle acumulado
 
@@ -164,11 +178,19 @@ saldo = total previsto no edital
         − convocados nas turmas simuladas
 ```
 
-`disponíveis` conta candidatos não convocados e não desistentes que possuem aquele atributo de elegibilidade. O controle é atualizado a cada turma e exibido em **Saldos** e no resumo de **Resultados**.
+`disponíveis` conta candidatos não convocados e não desistentes que possuem aquele atributo de elegibilidade. O controle é atualizado a cada turma e exibido em **Saldos** e no resumo de **Resultados**. Somente a modalidade efetiva da convocação entra no desconto: um negro convocado pela ampla reduz o saldo de `AD`, nunca o de `NEG`. Nos dois modos, o campo `consumiuVagaReservada` do registro alocado registra essa distinção.
 
 ### 4.7 Auditoria
 
-Cada alocado recebe uma justificativa com classificação geral, modalidade, intervalo da vaga e item do edital aplicável. Cada não alocado recebe motivo objetivo: desistência, já convocado ou não alcance de vaga na turma. A busca por candidato mostra o que aconteceu com ele em cada convocação do cenário.
+Cada alocado recebe uma justificativa com classificação geral, modalidade, intervalo da vaga e item do edital aplicável. Cada não alocado recebe motivo objetivo: desistência, já convocado ou não alcance de vaga na turma. A busca por candidato mostra o que aconteceu com ele em cada convocação do cenário e, para candidatos negros, exibe:
+
+- classificação geral;
+- posição na modalidade negra (`posicaoNegraTexto`, por exemplo `3/189`), calculada pela ordem da lista de negros;
+- modalidade efetiva de convocação (`AD` ou `NEG`);
+- situação (`Ampla — negro aprovado pela ampla` ou `Negro — vaga reservada`);
+- se consumiu vaga reservada (`consumiuVagaReservada`).
+
+A posição na lista negra não substitui a posição na modalidade efetiva: ambas são exibidas, pois um mesmo candidato pode ser o 1º negro da classificação e ocupar a 10ª vaga da ampla.
 
 ### 4.8 Posição por modalidade
 
@@ -176,6 +198,8 @@ Cada convocado recebe `posição/total` da sua modalidade (`AD`, `NEG` ou `PCD`)
 
 - **Modo A**: a T1 oficial preserva o texto publicado (por exemplo `13/510`) e as turmas simuladas continuam a numeração (`312/510`). O denominador é o total do edital por modalidade; reservas revertidas para a ampla ampliam o denominador da ampla.
 - **Modo B**: a numeração começa em `1` na T1 simulada e termina no total configurado (por exemplo `1/240` a `240/240` com `300` vagas e 80%/16%/4%). O denominador vem da distribuição configurada; nenhuma posição publicada da T1 oficial é reutilizada.
+
+Para candidatos negros há ainda a posição dentro da lista de negros (`posicaoNegraTexto`), ordenada pela classificação geral e com denominador igual ao total de candidatos negros do cadastro. Ela é informação de identidade, não de vaga: um negro aprovado pela ampla mantém a posição da ampla `1/510` e a posição negra `1/189`, sem aparecer como ocupante de vaga reservada.
 
 ## 5. Persistência e cenários
 
@@ -199,16 +223,16 @@ test/engine.test.js           regras do motor e ausência das opções removidas
 test/integridade.test.js      paridade com os dados oficiais e T1 preservada
 ```
 
-O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `segmentoDaModalidade`, `posicoesPorSegmento`, `totaisVagasPorModalidade`, `aplicarPosicoesPorSegmento`, `textoPosicaoSegmento`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
+O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `segmentoDaModalidade`, `consumiuVagaReservada`, `situacaoModalidade`, `posicoesNegras`, `textoPosicaoNegra`, `posicoesPorSegmento`, `totaisVagasPorModalidade`, `aplicarPosicoesPorSegmento`, `textoPosicaoSegmento`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
 
 ## 7. Auditoria Graphify
 
 Foi usada a instalação já existente (`graphifyy` 0.9.42, via `py -m graphify`); nada foi reinstalado ou reconfigurado. O CLI avisa que a skill local é 0.9.111, mais nova que o pacote; a extração é AST/local e não exige chave de API.
 
-- **Antes desta alteração**: 191 nós, 466 arestas brutas, 12 pontas pendentes e 454 arestas após o build.
-- **Depois da alteração**: 199 nós, 491 arestas brutas, 479 arestas após o build e 12 pontas pendentes. O grafo foi atualizado com `py -m graphify update . --no-cluster --force`; as funções de `totalVagas` e de posição por modalidade, `engine.js`, `ui.js` e os testes estão representados. `graphify-out/` continua ignorado pelo Git.
+- **Antes desta alteração**: 199 nós, 491 arestas brutas, 479 arestas após o build e 12 pontas pendentes.
+- **Depois da alteração**: 207 nós, 514 arestas brutas, 502 arestas após o build e 12 pontas pendentes. O grafo foi atualizado com `py -m graphify update . --no-cluster --force`; `consumiuVagaReservada()`, `situacaoModalidade()`, `posicoesNegras()`, `textoPosicaoNegra()`, a coluna **Situação** e os novos testes estão representados. `graphify-out/` continua ignorado pelo Git.
 - **`diagnose multigraph --json`**: 0 arestas duplicadas exatas, 0 laços, 0 colapsos de mesma extremidade e 0 extremidades ausentes; as 12 pontas pendentes são referências AST externas ao recorte local.
-- **`affected` e `query`**: `affected calcularVagasPorModalidade --depth 3` alcança `executarConvocacao()` e `gerarSimulacao()`. A consulta por `gerarSimulacao`, `renderResultadosSecao`, `totalVagas` e `posicaoSegmento` alcança também `aplicarPosicoesPorSegmento()`, `posicoesPorSegmento()`, `totaisVagasPorModalidade()`, `textoPosicaoSegmento()`, `renderAuditoriaSecao()` e `renderCandidatoAuditoria()`, além de `configPadrao()` e `trocarModo()`.
+- **`affected` e `query`**: `affected consumiuVagaReservada --depth 3` e `affected situacaoModalidade --depth 3` alcançam `alocar()`, `criarConvocacaoT1()`, `aplicarPosicoesPorSegmento()`, `executarConvocacao()` e `gerarSimulacao()`. A consulta sobre o aproveitamento de negros na ampla alcança `renderConvocados()`, `renderSaldosSecao()`, `renderAuditoriaSecao()`, `renderCandidatoAuditoria()`, `situacaoTexto()`, `posicaoNegraTexto()` e as seções 4.3/4.5/4.7/4.8 do README, além de `configPadrao()` e `trocarModo()`.
 - Nenhuma referência às regras removidas aparece no código-fonte; o teste específico falha se elas retornarem.
 
 ## 8. Testes
@@ -220,9 +244,9 @@ node --check test/engine.test.js
 node --test
 ```
 
-Resultado verificado: **41 testes, 41 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
+Resultado verificado: **45 testes, 45 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
 
-Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
+Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), **negro dentro da ampla / negro na reserva / negro fora das duas classificações nos dois modos**, **62 negras na ampla e 49 na reserva na T1 oficial de Fortaleza**, **posição na lista negra e distinção entre identidade racial e modalidade efetiva**, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
 
 A integridade byte a byte do conteúdo oficial também foi conferida: desconsideradas as inclusões da aba Simulação no `index.html`, o conteúdo oficial permanece idêntico ao da versão anterior ao módulo. `verify-official.js` confirma `igual: true` e as 48 tabelas oficiais.
 

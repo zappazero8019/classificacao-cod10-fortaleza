@@ -432,6 +432,44 @@
   }
 
   /**
+   * A condição racial é informação do candidato; a modalidade efetiva é a
+   * vaga realmente ocupada. Só consome reserva quem foi convocado nela.
+   */
+  function consumiuVagaReservada(a) {
+    if (!a) return false;
+    return a.modalidade === 'NEG' || a.modalidade === 'PCD';
+  }
+
+  function situacaoModalidade(a) {
+    if (!a) return '';
+    if (a.eNegro && a.modalidade === 'AD') return 'Ampla — negro aprovado pela ampla';
+    if (a.eNegro && a.modalidade === 'NEG') return 'Negro — vaga reservada';
+    if (a.ePcD && a.modalidade === 'AD') return 'Ampla — PcD aprovado pela ampla';
+    if (a.ePcD && a.modalidade === 'PCD') return 'PcD — vaga reservada';
+    if (a.modalidade === 'NEG') return 'Negro — vaga reservada';
+    if (a.modalidade === 'PCD') return 'PcD — vaga reservada';
+    return 'Ampla — vaga de ampla';
+  }
+
+  /**
+   * Posição de cada candidato negro dentro da lista de negros, ordenada pela
+   * classificação geral. Não é a posição da vaga efetiva nem da reserva.
+   */
+  function posicoesNegras(candidatos) {
+    var lista = ordenarCandidatos((candidatos || []).filter(function (c) { return !!c.eNegro; }));
+    var posicoes = {};
+    lista.forEach(function (c, i) { posicoes[String(c.pedido)] = i + 1; });
+    return { posicoes: posicoes, total: lista.length };
+  }
+
+  function textoPosicaoNegra(pedido, info) {
+    var total = (info && info.negras && info.negras.total) || 0;
+    var pos = (info && info.negras && info.negras.posicoes &&
+      info.negras.posicoes[String(pedido)]) || 0;
+    return (pos ? pos : '—') + '/' + total;
+  }
+
+  /**
    * Total de vagas de cada modalidade no cenário, usado como denominador da
    * posição por segmento. No Modo A o total é o do edital (T1 oficial
    * incluída); no Modo B livre vem do total informado e dos percentuais.
@@ -516,7 +554,11 @@
       });
       ORDEM_MODALIDADES.forEach(function (seg) { acumulado[seg] += contados[seg]; });
     });
-    return { posicoes: posicoes, totais: totais };
+    return {
+      posicoes: posicoes,
+      totais: totais,
+      negras: posicoesNegras(candidatos)
+    };
   }
 
   function textoPosicaoSegmento(seg, pedido, info) {
@@ -527,7 +569,9 @@
 
   /** Anexa a posição por segmento aos convocados do cenário (muta o cenário). */
   function aplicarPosicoesPorSegmento(cenario, opcoes) {
-    var info = posicoesPorSegmento(cenario, null, opcoes);
+    opcoes = opcoes || {};
+    var candidatos = opcoes.candidatos || (cenario && cenario.candidatos) || null;
+    var info = posicoesPorSegmento(cenario, candidatos, opcoes);
     ((cenario && cenario.convocacoes) || []).forEach(function (conv) {
       (conv.alocados || []).forEach(function (a) {
         var seg = a.modalidade || segmentoDaModalidade(a);
@@ -539,6 +583,12 @@
         if (conv.tipo === 'T1_OFICIAL' && /^\d+\/\d+$/.test(publicado)) {
           a.posicaoSegmentoTexto = publicado;
         }
+        a.modalidadeEfetiva = seg;
+        a.consumiuVagaReservada = consumiuVagaReservada(a);
+        a.situacaoModalidade = situacaoModalidade(a);
+        a.posicaoNegra = info.negras.posicoes[String(a.pedido)] || 0;
+        a.totalNegros = info.negras.total;
+        a.posicaoNegraTexto = textoPosicaoNegra(a.pedido, info);
       });
     });
     return info;
@@ -558,8 +608,11 @@
       partes.push('Itens 71 e 76: vagas de reserva não ocupadas migram para a ampla, observada a classificação geral.');
     } else if (seg === 'AD') {
       partes.push('Classificação geral ' + classTxt + '. Ocupa vaga de ampla concorrência (' + indice + '/' + total + ').');
-      if (c.eNegro || c.ePcD) {
-        partes.push('Candidato com direito a reserva, mas aprovado dentro das ' + adSeats + ' vagas de ampla; a vaga reservada não é consumida (Item 74; Item 144 para negros; Item 70 para PcD).');
+      if (c.eNegro) {
+        partes.push('Ampla — negro aprovado pela ampla: candidato negro dentro das ' + adSeats +
+          ' vagas de ampla; não consome a vaga reservada a negros (Item 74; Item 144).');
+      } else if (c.ePcD) {
+        partes.push('Ampla — PcD aprovado pela ampla: não consome a vaga reservada a PcD (Item 70).');
       } else {
         partes.push('Vaga de ampla concorrência preenchida pela ordem da classificação geral.');
       }
@@ -617,6 +670,9 @@
         modalidade: seg,
         modalidadeNome: MODALIDADES[seg].nome,
         modalidadeCurto: MODALIDADES[seg].curto,
+        modalidadeEfetiva: seg,
+        consumiuVagaReservada: consumiuVagaReservada({ modalidade: seg, eNegro: !!c.eNegro, ePcD: !!c.ePcD }),
+        situacaoModalidade: situacaoModalidade({ modalidade: seg, eNegro: !!c.eNegro, ePcD: !!c.ePcD }),
         submodalidade: sub,
         vagaIndice: indice,
         vagaTotal: total,
@@ -855,6 +911,7 @@
     var planoOficial = opcoes.planoOficial || { AD: 0, NEG: 0, PCD: 0, total: 0 };
     var t1 = (candidatos || []).filter(function (c) { return !!c.t1Oficial; })
       .sort(function (a, b) { return a.t1Oficial.ordem - b.t1Oficial.ordem; });
+    var negras = posicoesNegras(candidatos);
 
     var alocados = t1.map(function (c, i) {
       var vaga = String(c.t1Oficial.vaga || '');
@@ -865,6 +922,9 @@
       var total = parseInt(partes[1], 10) || planoOficial[seg] || 0;
       var blocoSeg = /NEG/.test(String(c.t1Oficial.bloco || '')) ? 'NEG' : /PCD/i.test(String(c.t1Oficial.bloco || '')) ? 'PCD' : 'AD';
       var just = 'T1 oficial preservada (ato de nomeação já publicado). Publicado no bloco ' + c.t1Oficial.bloco + '; ocupa ' + textoVaga(seg, indice, total) + '.';
+      if (c.eNegro && seg === 'AD') {
+        just += ' Ampla — negro aprovado pela ampla; não consumiu vaga reservada a negros (Item 74; Item 144).';
+      }
       if (blocoSeg !== seg) {
         just += ' O bloco de publicação não define a modalidade efetiva: prevalece a vaga indicada (' + textoVaga(seg, indice, total) + '), pois candidatos dentro das vagas de ampla não são computados na reserva (Item 74).';
       }
@@ -886,6 +946,15 @@
         vagaIndice: indice,
         vagaTotal: total,
         vagaTexto: textoVaga(seg, indice, total),
+        posicaoSegmento: indice,
+        totalVagasSegmento: total,
+        posicaoSegmentoTexto: pos,
+        modalidadeEfetiva: seg,
+        consumiuVagaReservada: consumiuVagaReservada({ modalidade: seg, eNegro: !!c.eNegro, ePcD: !!c.ePcD }),
+        situacaoModalidade: situacaoModalidade({ modalidade: seg, eNegro: !!c.eNegro, ePcD: !!c.ePcD }),
+        posicaoNegra: negras.posicoes[String(c.pedido)] || 0,
+        totalNegros: negras.total,
+        posicaoNegraTexto: textoPosicaoNegra(c.pedido, { negras: negras }),
         turma: 1,
         turmaRotulo: 'T1 oficial',
         ordemAlocacao: i + 1,
@@ -1036,7 +1105,11 @@
     // Posição por modalidade calculada pelo motor, com o total de vagas do
     // cenário (inclui a T1 oficial no Modo A). Funciona para T1 simulada ou oficial.
     var cenarioPosicoes = { convocacoes: (t1 ? [t1] : []).concat(convocacoes), config: cfg };
-    var infoPosicoes = aplicarPosicoesPorSegmento(cenarioPosicoes, opcoes);
+    var infoPosicoes = aplicarPosicoesPorSegmento(cenarioPosicoes, {
+      candidatos: candidatos,
+      vagasOficiais: opcoes.vagasOficiais,
+      config: cfg
+    });
 
     return {
       versao: VERSAO,
@@ -1371,6 +1444,10 @@
     ordenarCandidatos: ordenarCandidatos,
     candidatoElegivel: candidatoElegivel,
     segmentoDaModalidade: segmentoDaModalidade,
+    consumiuVagaReservada: consumiuVagaReservada,
+    situacaoModalidade: situacaoModalidade,
+    posicoesNegras: posicoesNegras,
+    textoPosicaoNegra: textoPosicaoNegra,
     posicoesPorSegmento: posicoesPorSegmento,
     totaisVagasPorModalidade: totaisVagasPorModalidade,
     aplicarPosicoesPorSegmento: aplicarPosicoesPorSegmento,

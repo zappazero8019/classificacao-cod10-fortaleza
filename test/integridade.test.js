@@ -280,6 +280,76 @@ test('a modalidade efetiva da T1 prevalece e é justificada pelo item 74', funct
   });
 });
 
+test('Fortaleza 680: negro na ampla não consome reserva nos dois modos', function () {
+  const d = DADOS.fortaleza;
+  const totalNegros = E.posicoesNegras(d.candidatos).total;
+  const cfgB = configOficial(d, { totalVagas: 680, quantidadeAmpla: 0 });
+  const simB = E.gerarSimulacao(d.candidatos, cfgB);
+  const mapaB = E.agregarAlocados(simB);
+  assert.deepEqual(contarModalidades(simB), { AD: 510, NEG: 136, PCD: 34 });
+  assert.equal(Object.keys(mapaB).length, 680);
+  assert.equal(new Set(Object.keys(mapaB)).size, 680);
+  const negrasB = Object.keys(mapaB).filter(function (p) { return mapaB[p].eNegro; });
+  const naAmplaB = negrasB.filter(function (p) { return mapaB[p].modalidade === 'AD'; });
+  const naReservaB = negrasB.filter(function (p) { return mapaB[p].modalidade === 'NEG'; });
+  assert.ok(naAmplaB.length > 0);
+  assert.equal(naReservaB.length, 136);
+  naAmplaB.forEach(function (p) {
+    const a = mapaB[p];
+    assert.equal(a.consumiuVagaReservada, false);
+    assert.equal(a.situacaoModalidade, 'Ampla — negro aprovado pela ampla');
+    assert.match(a.posicaoSegmentoTexto, /^\d+\/510$/);
+    assert.equal(a.posicaoNegraTexto, a.posicaoNegra + '/' + totalNegros);
+  });
+  naReservaB.forEach(function (p) {
+    const a = mapaB[p];
+    assert.equal(a.consumiuVagaReservada, true);
+    assert.equal(a.situacaoModalidade, 'Negro — vaga reservada');
+    assert.match(a.posicaoSegmentoTexto, /^\d+\/136$/);
+  });
+
+  const t1 = E.criarConvocacaoT1(d.candidatos, {
+    cidade: 'fortaleza',
+    planoOficial: { AD: d.vagas.AD, NEG: d.vagas.NEG, PCD: d.vagas.PCD, total: d.totalVagas }
+  });
+  assert.equal(t1.alocados.length, 375);
+  const t1NegrasAd = t1.alocados.filter(function (a) { return a.eNegro && a.modalidade === 'AD'; });
+  const t1NegrasNeg = t1.alocados.filter(function (a) { return a.eNegro && a.modalidade === 'NEG'; });
+  assert.equal(t1NegrasAd.length, 62);
+  assert.equal(t1NegrasNeg.length, 49);
+  t1NegrasAd.forEach(function (a) {
+    assert.equal(a.consumiuVagaReservada, false);
+    assert.equal(a.situacaoModalidade, 'Ampla — negro aprovado pela ampla');
+    assert.match(a.justificativa, /não consumiu vaga reservada/);
+  });
+  t1NegrasNeg.forEach(function (a) {
+    assert.equal(a.consumiuVagaReservada, true);
+    assert.equal(a.situacaoModalidade, 'Negro — vaga reservada');
+  });
+  const rest = E.vagasRestantes(d.vagas, [t1]);
+  assert.deepEqual([rest.AD, rest.NEG, rest.PCD], [199, 87, 19]);
+
+  const simA = E.gerarSimulacao(d.candidatos, configOficial(d, {
+    modo: 'A',
+    quantidadeTurmas: 2,
+    quantidadeAmpla: rest.AD
+  }), { t1: t1, vagasOficiais: d.vagas });
+  const convocacoes = [t1].concat(simA.convocacoes);
+  const mapaA = E.agregarAlocados({ convocacoes: convocacoes });
+  assert.equal(Object.keys(mapaA).length, 680);
+  assert.equal(new Set(Object.keys(mapaA)).size, 680);
+  const ctrl = E.controleAcumulado({
+    vagasOficiais: d.vagas, candidatos: d.candidatos, convocacoes: convocacoes
+  });
+  assert.deepEqual(ctrl.porModalidade.map(function (x) { return x.saldo; }), [0, 0, 0]);
+  const simuladas = mapaA;
+  Object.keys(simuladas).forEach(function (p) {
+    const a = simuladas[p];
+    if (a.eNegro && a.modalidade === 'AD') assert.equal(a.consumiuVagaReservada, false);
+    if (a.eNegro && a.modalidade === 'NEG') assert.equal(a.consumiuVagaReservada, true);
+  });
+});
+
 test('configuração e resultados usam apenas ampla, negros e PcD', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];

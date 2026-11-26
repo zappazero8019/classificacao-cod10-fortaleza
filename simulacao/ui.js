@@ -448,7 +448,7 @@
         ? alerta('erro', 'Duplicidades detectadas', 'Pedidos repetidos: ' + duplicados.join(', '))
         : '') + renderControle(acum) + '</div>';
 
-    var posicoes = E.aplicarPosicoesPorSegmento(c, { vagasOficiais: d.vagas });
+    var posicoes = E.aplicarPosicoesPorSegmento(c, { vagasOficiais: d.vagas, candidatos: d.candidatos });
     html += '<div class="sim-card"><h3>Histórico e turmas</h3>' + renderHistorico(c) + '</div>';
     html += renderConvocados(c, posicoes);
     html += '<div class="sim-card"><h3>Não convocados</h3>' + renderNaoConvocados(c, d) + '</div>';
@@ -527,6 +527,17 @@
     return E.textoPosicaoSegmento(seg, pessoa.pedido, info);
   }
 
+  function situacaoTexto(pessoa) {
+    if (!pessoa) return '—';
+    return pessoa.situacaoModalidade || E.situacaoModalidade(pessoa);
+  }
+
+  function posicaoNegraTexto(pessoa, info) {
+    if (!pessoa || !pessoa.eNegro) return '—';
+    if (pessoa.posicaoNegraTexto) return pessoa.posicaoNegraTexto;
+    return E.textoPosicaoNegra(pessoa.pedido, info);
+  }
+
   function renderConvocados(c, posicoes) {
     var lista = listaSelecionada(c);
     var turmas = [];
@@ -538,10 +549,11 @@
       ? 'Todas as turmas'
       : (c.convocacoes[Number(App.convSelecionada)] || {}).nome || 'Turma';
     var html = '<div class="sim-card"><h3>Convocados — ' + esc(rotulo) + '</h3>' +
+      '<p class="sim-sub">Negro dentro das vagas de ampla é convocado pela ampla e continua identificado como negro, sem consumir vaga reservada (itens 74 e 144). A coluna Pos. modalidade é a posição na modalidade efetiva.</p>' +
       '<div class="sim-inline" style="margin-bottom:6px">' +
       '<label class="sim-mini">Modalidade <select id="sim-filtro-mod" style="font:inherit;padding:4px 7px;border:1px solid #b9c8d8;border-radius:4px">' +
       '<option value="">Todas</option><option value="AD"' + (App.filtros.modalidade === 'AD' ? ' selected' : '') + '>Ampla</option>' +
-      '<option value="NEG"' + (App.filtros.modalidade === 'NEG' ? ' selected' : '') + '>Negros</option>' +
+      '<option value="NEG"' + (App.filtros.modalidade === 'NEG' ? ' selected' : '') + '>Negros (inclui os aprovados pela ampla)</option>' +
       '<option value="PCD"' + (App.filtros.modalidade === 'PCD' ? ' selected' : '') + '>PcD</option></select></label>' +
       '<label class="sim-mini">Turma <select id="sim-filtro-turma" style="font:inherit;padding:4px 7px;border:1px solid #b9c8d8;border-radius:4px">' +
       '<option value="">Todas</option>' + turmas.map(function (t) {
@@ -551,21 +563,24 @@
       '" placeholder="Nome ou pedido" style="font:inherit;padding:4px 7px;border:1px solid #b9c8d8;border-radius:4px"></label>' +
       '</div><div class="sim-scroll"><table class="sim-tabela" id="sim-tabela-convocados"><thead><tr>' +
       '<th class="n">Class. geral</th><th class="n">Pos. modalidade</th><th>Pedido</th><th>Nome</th><th class="n">Nota</th>' +
-      '<th>Modalidade</th><th>Turma</th><th>Origem</th><th>Auditoria</th></tr></thead><tbody>';
+      '<th>Modalidade</th><th>Situação</th><th>Turma</th><th>Origem</th><th>Auditoria</th></tr></thead><tbody>';
     lista.forEach(function (a) {
       var busca = norm(a.nome) + ' ' + String(a.pedido) + ' ' + String(a.classGeral);
       html += '<tr data-modalidade="' + esc(a.modalidade) + '" data-turma="' + esc(a.turmaRotulo || a.turma || '') +
-        '" data-busca="' + esc(busca) + '">' +
+        '" data-e-negro="' + (a.eNegro ? '1' : '0') + '" data-busca="' + esc(busca) + '">' +
         '<td class="n">' + fmt(a.classGeral) + '</td>' +
         '<td class="n" data-posicao-modalidade="' + esc(posicaoModalidadeTexto(a, posicoes)) + '">' +
         esc(posicaoModalidadeTexto(a, posicoes)) + '</td>' +
         '<td>' + esc(a.pedido) + '</td>' +
         '<td class="nome">' + esc(a.nome) + '</td><td class="n">' + esc(a.nota) + '</td>' +
-        '<td>' + badgeModalidade(a.modalidade) + '</td><td>' + esc(a.turmaRotulo || ('T' + a.turma)) + '</td>' +
+        '<td>' + badgeModalidade(a.modalidade) + '</td>' +
+        '<td>' + esc(situacaoTexto(a)) + (a.eNegro
+          ? '<div class="sim-mini">Posição entre negros: ' + esc(posicaoNegraTexto(a, posicoes)) + '</div>' : '') + '</td>' +
+        '<td>' + esc(a.turmaRotulo || ('T' + a.turma)) + '</td>' +
         '<td>' + badgeSub(a.submodalidade) + '</td>' +
         '<td><details><summary>Ver motivo</summary><div>' + esc(a.justificativa || '—') + '</div></details></td></tr>';
     });
-    if (!lista.length) html += '<tr><td colspan="9" class="sim-vazio">Nenhum convocado nesta seleção.</td></tr>';
+    if (!lista.length) html += '<tr><td colspan="10" class="sim-vazio">Nenhum convocado nesta seleção.</td></tr>';
     return html + '</tbody></table></div></div>';
   }
 
@@ -624,7 +639,8 @@
     var restantes = E.vagasRestantes(d.vagas, c.convocacoes);
     var html = '<div class="sim-card"><h3>Saldo de vagas por modalidade</h3>' +
       '<p class="sim-sub">Saldo = total previsto no edital − convocados na T1 (quando aplicável) − convocados nas turmas simuladas. ' +
-      'O limite oficial de cada modalidade é respeitado; arredondamentos nunca criam vagas extras.</p>' +
+      'O limite oficial de cada modalidade é respeitado; arredondamentos nunca criam vagas extras. ' +
+      'Negro convocado pela ampla não é descontado da reserva de negros (itens 74 e 144).</p>' +
       '<div class="sim-kpis">' +
       kpi('Disponível para gerar', fmt(limites.total), 'limite da configuração atual') +
       kpi('Saldo oficial', fmt(restantes.total), fmt(restantes.AD) + ' ampla / ' + fmt(restantes.NEG) + ' negros / ' + fmt(restantes.PCD) + ' PcD') +
@@ -763,10 +779,21 @@
       pedido: cand.pedido,
       modalidade: seg
     }, posicoes);
+    var efetivo = null;
+    (c.convocacoes || []).forEach(function (conv) {
+      if (efetivo) return;
+      efetivo = (conv.alocados || []).filter(function (x) {
+        return String(x.pedido) === String(cand.pedido);
+      })[0] || null;
+    });
     var html = '<div class="sim-detalhe-cand"><h4>' + esc(cand.nome) + ' — classificação geral ' +
       fmt(cand.classGeral) + 'º</h4>' +
       '<div class="sim-mini">Pedido ' + esc(cand.pedido) + ' · nota ' + esc(cand.nota) +
-      ' · segmento ' + esc(cand.segmento || '—') + ' · posição por modalidade ' + esc(posTxt) +
+      ' · segmento ' + esc(cand.segmento || '—') +
+      (cand.eNegro ? ' · posição na modalidade negra ' + esc(posicaoNegraTexto(cand, posicoes)) : '') +
+      ' · modalidade efetiva ' + esc(efetivo ? (efetivo.modalidadeNome || efetivo.modalidade) : '—') +
+      ' · situação ' + esc(efetivo ? situacaoTexto(efetivo) : '—') +
+      ' · consumiu vaga reservada: ' + esc(efetivo ? (efetivo.consumiuVagaReservada ? 'sim' : 'não') : 'não se aplica') +
       ' · ' + esc(cand.status || '') + '</div>';
     var linhas = 0;
     (c.convocacoes || []).forEach(function (conv) {
@@ -775,7 +802,10 @@
       if (a) {
         linhas++;
         html += '<div class="sim-timeline"><div class="item"><b>' + esc(rotulo) + '</b>: convocado em ' +
-          badgeModalidade(a.modalidade) + ' · posição ' + esc(posicaoModalidadeTexto(a, posicoes)) +
+          badgeModalidade(a.modalidade) + ' · ' + esc(situacaoTexto(a)) +
+          ' · posição na modalidade efetiva ' + esc(posicaoModalidadeTexto(a, posicoes)) +
+          (a.eNegro ? ' · posição entre negros ' + esc(posicaoNegraTexto(a, posicoes)) : '') +
+          ' · consumiu vaga reservada: ' + esc(a.consumiuVagaReservada ? 'sim' : 'não') +
           ' · ' + esc(a.turmaRotulo || rotulo) +
           '<div class="just">' + esc(a.justificativa || '—') + '</div></div></div>';
         return;
@@ -1025,7 +1055,9 @@
     App.filtros.turma = (document.getElementById('sim-filtro-turma') || {}).value || App.filtros.turma;
     var busca = norm(App.filtros.busca);
     tabela.querySelectorAll('tbody tr[data-busca]').forEach(function (tr) {
-      var okMod = !App.filtros.modalidade || tr.getAttribute('data-modalidade') === App.filtros.modalidade;
+      var okMod = !App.filtros.modalidade ||
+        tr.getAttribute('data-modalidade') === App.filtros.modalidade ||
+        (App.filtros.modalidade === 'NEG' && tr.getAttribute('data-e-negro') === '1');
       var okTurma = !App.filtros.turma || tr.getAttribute('data-turma') === App.filtros.turma;
       var okBusca = !busca || tr.getAttribute('data-busca').indexOf(busca) >= 0;
       tr.classList.toggle('sim-oculto', !(okMod && okTurma && okBusca));
