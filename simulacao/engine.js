@@ -1067,40 +1067,138 @@
     var primeiro = cfg.modo === 'A' ? 2 : 1;
     var convocacoes = [];
 
-    divisao.turmas.forEach(function (t, i) {
-      var rotulo = 'T' + (primeiro + i);
-      var plano = {
-        vagasTotais: t.total,
-        percentuais: base.percentuais,
-        segments: ORDEM_MODALIDADES.map(function (id) {
+    if (cfg.modo === 'A') {
+      // Modo A preserva integralmente o fluxo anterior: cada turma executa
+      // sua própria convocação com jaAlocados acumulado.
+      divisao.turmas.forEach(function (t, i) {
+        var rotulo = 'T' + (primeiro + i);
+        var plano = {
+          vagasTotais: t.total,
+          percentuais: base.percentuais,
+          segments: ORDEM_MODALIDADES.map(function (id) {
+            var m = MODALIDADES[id];
+            return {
+              id: id, nome: m.nome, curto: m.curto, cor: m.cor,
+              percentual: id === 'AD' ? base.percentuais.ampla : id === 'NEG' ? base.percentuais.negros : base.percentuais.pcd,
+              vagas: t.vagas[id], preenchidas: 0, vagasNaoPreenchidas: 0
+            };
+          }),
+          origemSegmentos: cfg.modo === 'A'
+            ? 'saldo real por modalidade + percentuais nas turmas intermediárias'
+            : (cfg.totalVagas > 0
+              ? 'total informado + percentuais (arredondamento comercial)'
+              : 'ampla informada + percentuais'),
+          avisos: []
+        };
+        var r = executarConvocacao(candidatos, cfg, {
+          jaAlocados: ja.slice(),
+          plano: plano,
+          cotas: [t.vagas],
+          rotuloBase: rotulo,
+          rotulo: rotulo
+        });
+        r.nome = rotulo;
+        r.rotulo = rotulo;
+        r.alocados.forEach(function (a) { a.turmaRotulo = rotulo; a.turma = 1; });
+        if (i === 0) r.avisos = base.avisos.concat(divisao.avisos, r.avisos);
+        convocacoes.push(r);
+        r.alocados.forEach(function (a) { ja.push(a.pedido); });
+      });
+    } else {
+      // Modo B: a prioridade AD -> NEG -> PCD é aplicada UMA VEZ sobre a
+      // classificação geral. As turmas apenas repartem essa lista já alocada:
+      // refazer `alocar` por turma reinicia o corte da ampla (255 em vez de
+      // 510, por exemplo), desloca negros da ampla para a reserva e faz
+      // convocados da chamada única desaparecerem no resultado acumulado.
+      var origemSegmentos = cfg.totalVagas > 0
+        ? 'total informado + percentuais (arredondamento comercial)'
+        : 'ampla informada + percentuais';
+      function segmentos(vagas) {
+        return ORDEM_MODALIDADES.map(function (id) {
           var m = MODALIDADES[id];
           return {
             id: id, nome: m.nome, curto: m.curto, cor: m.cor,
             percentual: id === 'AD' ? base.percentuais.ampla : id === 'NEG' ? base.percentuais.negros : base.percentuais.pcd,
-            vagas: t.vagas[id], preenchidas: 0, vagasNaoPreenchidas: 0
+            vagas: inteiro(vagas && vagas[id], 0), preenchidas: 0, vagasNaoPreenchidas: 0
           };
-        }),
-        origemSegmentos: cfg.modo === 'A'
-          ? 'saldo real por modalidade + percentuais nas turmas intermediárias'
-          : (cfg.totalVagas > 0
-            ? 'total informado + percentuais (arredondamento comercial)'
-            : 'ampla informada + percentuais'),
-        avisos: []
-      };
-      var r = executarConvocacao(candidatos, cfg, {
+        });
+      }
+      function planoDe(vagas, total) {
+        return {
+          vagasTotais: total,
+          percentuais: base.percentuais,
+          segments: segmentos(vagas),
+          origemSegmentos: origemSegmentos,
+          avisos: []
+        };
+      }
+
+      var alocacaoGlobal = alocar(candidatos, planoDe(base, base.total), {
         jaAlocados: ja.slice(),
-        plano: plano,
-        cotas: [t.vagas],
-        rotuloBase: rotulo,
-        rotulo: rotulo
+        excluirDesistentes: true,
+        permitirRemanescente: true
       });
-      r.nome = rotulo;
-      r.rotulo = rotulo;
-      r.alocados.forEach(function (a) { a.turmaRotulo = rotulo; a.turma = 1; });
-      if (i === 0) r.avisos = base.avisos.concat(divisao.avisos, r.avisos);
-      convocacoes.push(r);
-      r.alocados.forEach(function (a) { ja.push(a.pedido); });
-    });
+      var reparticao = dividirTurmas(
+        alocacaoGlobal.alocados, cfg,
+        divisao.turmas.map(function (t) { return t.vagas; }),
+        null
+      );
+
+      reparticao.turmas.forEach(function (turma, i) {
+        var rotulo = 'T' + (primeiro + i);
+        var t = divisao.turmas[i];
+        var plano = planoDe(t.vagas, t.total);
+        var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
+        var porSub = { GERAL: 0, REMANESCENTE: 0, OFICIAL: 0 };
+        // posicoesPorSegmento soma o acumulado das turmas anteriores; por isso
+        // o índice de vaga é o da turma, numerado por modalidade.
+        var indicePorModalidade = { AD: 0, NEG: 0, PCD: 0 };
+        turma.candidatos.forEach(function (a) {
+          indicePorModalidade[a.modalidade] = (indicePorModalidade[a.modalidade] || 0) + 1;
+          a.vagaIndice = indicePorModalidade[a.modalidade];
+          a.turma = 1;
+          a.turmaRotulo = rotulo;
+          porModalidade[a.modalidade] = (porModalidade[a.modalidade] || 0) + 1;
+          porSub[a.submodalidade] = (porSub[a.submodalidade] || 0) + 1;
+        });
+        var ultima = i === reparticao.turmas.length - 1;
+        var conv = {
+          versao: VERSAO,
+          tipo: 'SIMULADA',
+          nome: rotulo,
+          rotulo: rotulo,
+          config: cfg,
+          plano: plano,
+          cotas: [t.vagas],
+          alocados: turma.candidatos,
+          naoAlocados: ultima ? alocacaoGlobal.naoAlocados : [],
+          desistentes: i === 0 ? alocacaoGlobal.desistentes : [],
+          turmas: [Object.assign({}, turma, { numero: 1, rotulo: rotulo })],
+          resumo: {
+            totalVagas: t.total,
+            totalConvocados: turma.candidatos.length,
+            totalNaoConvocados: ultima ? alocacaoGlobal.naoAlocados.length : 0,
+            totalDesistentes: i === 0 ? alocacaoGlobal.desistentes.length : 0,
+            porModalidade: porModalidade,
+            porSubmodalidade: porSub,
+            remanescentes: i === 0 ? alocacaoGlobal.resumo.remanescentes : 0,
+            vagasNaoPreenchidas: Math.max(0, t.total - turma.candidatos.length),
+            porSegmento: plano.segments.map(function (s) {
+              return {
+                id: s.id, nome: s.nome, vagas: s.vagas,
+                preenchidas: porModalidade[s.id] || 0,
+                naoPreenchidas: Math.max(0, s.vagas - (porModalidade[s.id] || 0))
+              };
+            }),
+            porTurma: { 1: turma.resumo }
+          },
+          avisos: i === 0
+            ? base.avisos.concat(divisao.avisos, alocacaoGlobal.avisos, reparticao.avisos)
+            : reparticao.avisos
+        };
+        convocacoes.push(conv);
+      });
+    }
 
     // Posição por modalidade calculada pelo motor, com o total de vagas do
     // cenário (inclui a T1 oficial no Modo A). Funciona para T1 simulada ou oficial.

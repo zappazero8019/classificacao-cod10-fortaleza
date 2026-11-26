@@ -148,6 +148,18 @@ Se a cota de uma modalidade exceder seu saldo, ela é limitada e o excedente pas
 
 A alocação segue sempre a classificação geral e acontece nesta ordem: primeiro as vagas de ampla (`AD`) são preenchidas pelos primeiros candidatos elegíveis, inclusive negros e PcD; depois as vagas de negros (`NEG`) são preenchidas pelos candidatos negros seguintes, e por fim as de PcD. Um pedido já alocado é removido do pool, de modo que nenhum candidato é contabilizado duas vezes.
 
+**Continuidade entre turmas no Modo B** — apenas no Modo B a prioridade `AD → NEG → PCD` é aplicada **uma única vez** ao conjunto inteiro de vagas:
+
+```
+chamada única (1 turma)  = alocar(classificação, total configurado)
+Modo B (T1 + T2)         = alocar(classificação, total configurado)
+                           → dividirTurmas(lista já alocada, cotas por turma)
+```
+
+As turmas do Modo B apenas **repartem a lista já alocada**; não refazem a alocação com o corte da ampla reiniciado em cada turma. Com `totalVagas = 680` (510/136/34), a T1 e a T2 juntas têm exatamente os mesmos 680 pedidos, com as mesmas modalidades e posições, da chamada única (T1 `255/68/17`, T2 `255/68/17`). A regra de distribuição de vagas entre turmas não foi alterada: ela continua rateando cada modalidade proporcionalmente, com a última turma absorvendo o resto.
+
+**Modo A inalterado** — continua com o fluxo anterior, turma a turma: cada convocação recebe seu próprio plano e `executarConvocacao()` é chamado com `jaAlocados` acumulado. A alocação global **não** é aplicada ao Modo A. Essa distinção é intencional: a correção trata somente da continuidade entre T1/T2 simuladas no Modo B. Testes de regressão fixam o comportamento do Modo A, inclusive o cenário sintético em que a alocação global produziria 21 remanescentes (o fluxo anterior produz zero).
+
 **Aproveitamento de negros na ampla** — identidade racial e modalidade efetiva são campos distintos:
 
 | Situação do candidato negro | Modalidade efetiva | Consome reserva? | Situação exibida |
@@ -196,8 +208,8 @@ A posição na lista negra não substitui a posição na modalidade efetiva: amb
 
 Cada convocado recebe `posição/total` da sua modalidade (`AD`, `NEG` ou `PCD`), exibido na coluna **Pos. modalidade** de **Resultados por turma**, na auditoria e nas listas pertinentes. A posição vem do índice de vaga registrado pelo motor e é acumulada entre convocações do mesmo cenário — nunca da classificação geral, que continua exibida à parte.
 
-- **Modo A**: a T1 oficial preserva o texto publicado (por exemplo `13/510`) e as turmas simuladas continuam a numeração (`312/510`). O denominador é o total do edital por modalidade; reservas revertidas para a ampla ampliam o denominador da ampla.
-- **Modo B**: a numeração começa em `1` na T1 simulada e termina no total configurado (por exemplo `1/240` a `240/240` com `300` vagas e 80%/16%/4%). O denominador vem da distribuição configurada; nenhuma posição publicada da T1 oficial é reutilizada.
+- **Modo A**: fluxo turma a turma preservado; a T1 oficial mantém o texto publicado (por exemplo `13/510`) e as turmas simuladas continuam a numeração (`312/510`). O denominador é o total do edital por modalidade; reservas revertidas para a ampla ampliam o denominador da ampla.
+- **Modo B**: a numeração começa em `1` na T1 simulada e termina no total configurado (por exemplo `1/240` a `240/240` com `300` vagas e 80%/16%/4%). O denominador vem da distribuição configurada; nenhuma posição publicada da T1 oficial é reutilizada. Com duas turmas, a T2 continua a numeração da T1 por modalidade (Fortaleza: ampla `256/510`, negra `69/136`, PcD `18/34`), exatamente como na chamada única.
 
 Para candidatos negros há ainda a posição dentro da lista de negros (`posicaoNegraTexto`), ordenada pela classificação geral e com denominador igual ao total de candidatos negros do cadastro. Ela é informação de identidade, não de vaga: um negro aprovado pela ampla mantém a posição da ampla `1/510` e a posição negra `1/189`, sem aparecer como ocupante de vaga reservada.
 
@@ -221,6 +233,7 @@ index.html                    dados oficiais e integração da aba (somente leit
 test/dados-oficiais.test.js   parser e leitura de DOM
 test/engine.test.js           regras do motor e ausência das opções removidas
 test/integridade.test.js      paridade com os dados oficiais e T1 preservada
+test/continuidade.test.js     igualdade no Modo B, regressão do Modo A e dados oficiais
 ```
 
 O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `segmentoDaModalidade`, `consumiuVagaReservada`, `situacaoModalidade`, `posicoesNegras`, `textoPosicaoNegra`, `posicoesPorSegmento`, `totaisVagasPorModalidade`, `aplicarPosicoesPorSegmento`, `textoPosicaoSegmento`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
@@ -229,10 +242,10 @@ O motor não toca o DOM. No navegador, os módulos são expostos em `window.Simu
 
 Foi usada a instalação já existente (`graphifyy` 0.9.42, via `py -m graphify`); nada foi reinstalado ou reconfigurado. O CLI avisa que a skill local é 0.9.111, mais nova que o pacote; a extração é AST/local e não exige chave de API.
 
-- **Antes desta alteração**: 199 nós, 491 arestas brutas, 479 arestas após o build e 12 pontas pendentes.
-- **Depois da alteração**: 207 nós, 514 arestas brutas, 502 arestas após o build e 12 pontas pendentes. O grafo foi atualizado com `py -m graphify update . --no-cluster --force`; `consumiuVagaReservada()`, `situacaoModalidade()`, `posicoesNegras()`, `textoPosicaoNegra()`, a coluna **Situação** e os novos testes estão representados. `graphify-out/` continua ignorado pelo Git.
-- **`diagnose multigraph --json`**: 0 arestas duplicadas exatas, 0 laços, 0 colapsos de mesma extremidade e 0 extremidades ausentes; as 12 pontas pendentes são referências AST externas ao recorte local.
-- **`affected` e `query`**: `affected consumiuVagaReservada --depth 3` e `affected situacaoModalidade --depth 3` alcançam `alocar()`, `criarConvocacaoT1()`, `aplicarPosicoesPorSegmento()`, `executarConvocacao()` e `gerarSimulacao()`. A consulta sobre o aproveitamento de negros na ampla alcança `renderConvocados()`, `renderSaldosSecao()`, `renderAuditoriaSecao()`, `renderCandidatoAuditoria()`, `situacaoTexto()`, `posicaoNegraTexto()` e as seções 4.3/4.5/4.7/4.8 do README, além de `configPadrao()` e `trocarModo()`.
+- **Antes da correção de continuidade**: 185 nós, 481 arestas brutas e 12 comunidades.
+- **Depois da alteração**: 221 nós, 537 arestas brutas, 520 arestas após o build e 9 comunidades. O grafo foi atualizado com `py -m graphify update . --no-cluster --force` e `py -m graphify cluster-only .`; os dois fluxos de `gerarSimulacao()`, `alocar()`, `dividirTurmas()`, `executarConvocacao()`, as funções de sequência por modalidade, a coluna **Situação** e os novos testes (`test/continuidade.test.js`) estão representados. `graphify-out/` continua ignorado pelo Git.
+- **`diagnose multigraph --json`**: 0 arestas duplicadas exatas, 0 laços, 0 colapsos de mesma extremidade e 0 extremidades ausentes.
+- **`affected` e `query`**: `affected("gerarSimulacao", depth=2)` alcança `alocar()`, `aplicarPosicoesPorSegmento()`, `calcularPlanoPorSaldo()`, `calcularVagasPorModalidade()`, `distribuirTurmasPorModalidade()`, `distribuirTurmasPorSaldo()`, `executarConvocacao()` e `dividirTurmas()`, evidenciando os fluxos separados do Modo A e do Modo B; `affected("test/continuidade.test.js")` alcança `simulacao/engine.js` e `simulacao/dados-oficiais.js`. As consultas anteriores sobre o aproveitamento de negros na ampla continuam alcançando `renderConvocados()`, `renderSaldosSecao()`, `renderAuditoriaSecao()`, `renderCandidatoAuditoria()`, `situacaoTexto()`, `posicaoNegraTexto()` e as seções 4.3/4.5/4.7/4.8 do README.
 - Nenhuma referência às regras removidas aparece no código-fonte; o teste específico falha se elas retornarem.
 
 ## 8. Testes
@@ -241,12 +254,13 @@ Foi usada a instalação já existente (`graphifyy` 0.9.42, via `py -m graphify`
 node --check simulacao/engine.js
 node --check simulacao/ui.js
 node --check test/engine.test.js
+node --check test/continuidade.test.js
 node --test
 ```
 
-Resultado verificado: **45 testes, 45 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
+Resultado verificado: **52 testes, 52 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
 
-Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), **negro dentro da ampla / negro na reserva / negro fora das duas classificações nos dois modos**, **62 negras na ampla e 49 na reserva na T1 oficial de Fortaleza**, **posição na lista negra e distinção entre identidade racial e modalidade efetiva**, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
+Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), **negro dentro da ampla / negro na reserva / negro fora das duas classificações nos dois modos**, **62 negras na ampla e 49 na reserva na T1 oficial de Fortaleza**, **posição na lista negra e distinção entre identidade racial e modalidade efetiva**, **igualdade exata entre chamada única e T1+T2 (pedidos, nomes, classificação, modalidade, nota e posição) com dados sintéticos, em Fortaleza e nas três cidades, incluindo os 30 nomes que antes desapareciam, continuidade das posições na T2 e saldos zerados**, **regressão do Modo A contra o comportamento do HEAD (hash golden do cenário sintético, zero remanescentes) e preservação das vagas/T1 oficiais das três cidades**, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
 
 A integridade byte a byte do conteúdo oficial também foi conferida: desconsideradas as inclusões da aba Simulação no `index.html`, o conteúdo oficial permanece idêntico ao da versão anterior ao módulo. `verify-official.js` confirma `igual: true` e as 48 tabelas oficiais.
 
