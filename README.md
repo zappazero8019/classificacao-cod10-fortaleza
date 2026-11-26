@@ -1,162 +1,206 @@
-# Simulador SEAS — simulação de classificações, vagas, turmas e convocações
+# Simulador SEAS — simulação de convocações e turmas
 
-Extensão do site estático `index.html` do Simulador SEAS (Código 10 — Socioeducador). O módulo adiciona uma aba **Simulação** ao lado dos **Dados oficiais**, sem alterar classificações, tabelas, T1/T2 oficiais, cadastro de reserva nem qualquer funcionalidade existente.
+Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeducador). A aba **Simulação** lê as tabelas oficiais e cria cenários independentes; os dados oficiais, a T1 publicada, a T2 publicada e o cadastro de reserva permanecem intactos.
 
 ## 1. Visão geral
 
-- **Dados oficiais continuam intactos**: `index.html` é a única fonte das tabelas oficiais. O módulo apenas lê o DOM e cria estruturas independentes em memória/`localStorage`.
-- **Dois modos de simulação**:
-  - **Modo A**: preserva a T1 oficial como primeira convocação e simula apenas as convocações seguintes com os candidatos ainda não convocados.
-  - **Modo B**: ignora a divisão T1/T2 e simula toda a alocação desde a classificação geral.
-- **Configuração por cenário**: total de vagas, percentuais, arredondamento, vagas por segmento, base da reserva de mulheres, prioridade em dupla elegibilidade, critério de ordenação, quantidade/método/pesos das turmas e observações.
-- **Resultados e auditoria**: plano de vagas, totais por modalidade/subcota, lista nominal, não convocados, desistentes, turmas, justificativa por candidato, trilha de auditoria e link para o CR oficial.
-- **Cenários**: salvar, abrir, duplicar, excluir e comparar no navegador.
+- **Fonte única**: `index.html` continua sendo a única fonte das listas oficiais. O parser `dados-oficiais.js` apenas lê o DOM; nada do conteúdo oficial é reescrito.
+- **Dois modos independentes**:
+  - **Modo A**: preserva a T1 oficial como turma separada, identifica os já convocados e simula apenas T2, T3, ... com os demais candidatos da classificação geral.
+  - **Modo B**: simula desde a primeira turma, sem considerar a T1 oficial preenchida, usando apenas a classificação geral oficial.
+- **Configuração enxuta**: modo, cidade, quantidade de turmas simuladas, quantidade de convocados da ampla, percentuais de ampla/negros/PcD e observação.
+- **Critério único de ordem**: sempre a classificação geral oficial (maior nota para menor nota), com os desempates já presentes na tabela. Não há critérios alternativos na configuração.
+- **Sem reserva feminina**: não há percentual de mulheres, marcação manual de candidatas, subcota feminina, indicadores ou relatórios relacionados.
+- **Resultados**: histórico por turma, lista nominal, não convocados, desistentes, contagem por modalidade, saldo acumulado, duplicidades, auditoria individual e comparação de cenários.
+- **Cenários**: salvar, abrir, duplicar, excluir e comparar no `localStorage` do navegador, sem envio a servidor.
 
 ## 2. Como usar
 
-1. Abra `index.html` no navegador.
-2. Na nova barra **Modo**, clique em **Simulação**. Os painéis oficiais ficam ocultos enquanto o modo simulação está ativo; **Dados oficiais** restaura a visualização original.
-3. Escolha a cidade (Fortaleza, Juazeiro do Norte ou Sobral) e o modo do cenário.
-4. Em **Configuração**, ajuste vagas, percentuais, turmas e regras. O preview valida a soma dos percentuais e a soma das vagas por segmento.
-5. Se usar reserva de mulheres, marque manualmente as candidatas em **Marcações** (busca por nome/pedido/classificação ou lote de pedidos).
-6. Em **Convocações**:
-   - Modo A: clique em **Criar convocação 1 (T1 oficial)**; depois execute as convocações seguintes. Os atalhos **Usar vagas restantes oficiais** e **Usar composição da T2 oficial** preenchem a configuração com valores derivados do edital.
-   - Modo B: execute diretamente a primeira convocação.
-7. Em **Resultados**, alterne entre o acumulado e cada convocação; use **Abrir CR oficial** para voltar ao cadastro de reserva original.
-8. Em **Cenários**, compare simulações selecionadas. Em **Auditoria**, busque um candidato e veja sua ordem, modalidade efetiva e justificativa.
+1. Abra `index.html`.
+2. Na barra **Modo**, clique em **Simulação**. Para voltar às tabelas originais, clique em **Dados oficiais**.
+3. Escolha a cidade. Cada cidade tem seus próprios dados oficiais e vagas do edital.
+4. Em **Configuração**:
+   - escolha **Modo A** ou **Modo B**;
+   - informe a **quantidade de turmas simuladas**;
+   - informe a **quantidade de convocados da ampla** — o campo é explicitamente da ampla, não do total;
+   - ajuste os percentuais padrão **75% ampla / 20% negros / 5% PcD**, se desejar;
+   - confira o **Plano calculado** antes de gerar.
+5. Clique em **Gerar simulação**. As convocações anteriores do cenário são recalculadas com a configuração atual.
+6. Em **Resultados por turma**, alterne entre o acumulado e cada turma. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para saber por que o candidato foi ou não convocado.
+7. Em **Cenários**, selecione pelo menos dois cenários e compare. Use **Salvar**, **Novo**, **Duplicar**, **Abrir** e **Excluir** conforme necessário.
 
-### 2.1 Modo A — detalhes
+### 2.1 Modo A
 
-A convocação 1 é uma cópia fiel da T1 publicada: pedido, nome, nota, classificação geral, bloco publicado e, sobretudo, a **modalidade efetiva da coluna `VAGA`** (`AD`, `NEG` ou `PCD`). Nenhum candidato da T1 é realocado. As convocações seguintes usam:
+A T1 oficial é copiada integralmente: pedido, nome, nota, classificação geral, bloco publicado e, sobretudo, a modalidade efetiva indicada na coluna `VAGA` (`AD`, `NEG` ou `PCD`). Nenhum candidato da T1 é recalculado ou realocado. Ela aparece no histórico como **T1 oficial**, separada das turmas simuladas.
 
-- `jaAlocados`: todos os pedidos já convocados no cenário;
-- `vagasRestantes(vagasOficiais, convocacoes)`: subtrai as.modalidades efetivas da T1 e as vagas dos planos simulados;
-- configuração independente por convocação (cada execução registra sua própria cópia da configuração).
+A contagem de turmas é **adicional à T1**:
 
-Para Fortaleza, após a T1 oficial restam `199 AD / 87 NEG / 19 PcD` (305 vagas).
+| Turmas simuladas | Resultado |
+|---|---|
+| 1 | T2 recebe integralmente o plano calculado. |
+| 2 | T2 recebe a primeira parte; T3 completa o saldo de cada modalidade. |
+| 3 | T2 e T3 recebem partes; T4 completa o saldo de cada modalidade. |
+| 4 | T2, T3 e T4 recebem partes; T5 completa o saldo de cada modalidade. |
 
-### 2.2 Modo B — detalhes
+O padrão da quantidade de ampla no Modo A é o saldo de vagas de ampla após a T1 oficial. Nesse modo, **negros e PcD não são derivados da ampla**: cada modalidade usa seu próprio saldo real. Os percentuais repartem as turmas intermediárias; a última completa os saldos. Em Fortaleza, com `199/87/19` restantes e duas turmas, T2 fica com `114/30/8` (152) e T3 com `85/57/11` (153), fechando as 680 vagas.
 
-A primeira convocação usa toda a configuração atual. Com os valores padrão do edital e 680 vagas, o modo B reproduz exatamente `510 AD / 136 NEG / 34 PcD` e contém toda a T1+T2 oficial, acrescentando apenas os 7 desistentes.
+### 2.2 Modo B
+
+A simulação começa na T1 simulada pela classificação geral. A T1 oficial publicada **não** é considerada preenchida. Com a configuração oficial (ampla igual às vagas de ampla do edital e percentuais 75/20/5), o modo B reproduz exatamente as vagas publicadas e inclui toda a T1+T2 oficial, acrescentando apenas os desistentes que voltam a concorrer na simulação.
 
 ## 3. Configuração
 
 | Campo | Padrão | Efeito |
 |---|---|---|
-| `vagasTotais` | vagas oficiais da cidade | Base da distribuição proporcional. |
-| `percentuais.ampla` | `75` | Deve somar 100 com negros e PcD. |
+| `modo` | `B` | `A` mantém a T1 oficial; `B` simula desde a primeira turma. |
+| `cidade` | cidade aberta | Seleciona os dados oficiais e as vagas do edital. |
+| `quantidadeTurmas` | `1` | Quantidade de turmas simuladas, de 1 a 99. No Modo A são adicionais à T1. |
+| `quantidadeAmpla` | saldo/vagas de ampla | Quantidade informada **somente de convocados da ampla**; no Modo A limita apenas a ampla, sem alterar negros/PcD. |
+| `percentuais.ampla` | `75` | No Modo B, base das reservas; no Modo A, proporção das turmas intermediárias. Deve ser maior que zero. |
 | `percentuais.negros` | `20` | Reserva do item 72. |
 | `percentuais.pcd` | `5` | Reserva do item 61. |
-| `percentuais.mulheres` | `25` | Subcota dentro de cada segmento (item 12) ou do total (item 5). |
-| `arredondamento` | `comercial` | `comercial`, `baixo`, `cima` ou `maiorResto`. |
-| `baseReservaMulheres` | `segmento` | `segmento` aplica 25% em cada segmento; `total` rateia 25% do total com teto por segmento. |
-| `prioridadeDupla` | `NEG` | Ordem de disputa quando um candidato é negro **e** PcD (`NEG` ou `PCD`). |
-| `criterioClassificacao` | `oficial` | Ordem oficial é a recomendada; alternativas de simulação não substituem o item 155. |
-| `quantidadeTurmas` | `4` | Aceito de 1 a 99 (inclui 2–20+); a interface usa `max=99`. |
-| `metodoTurmas` | `proporcional` | `proporcional`, `igualitaria` ou `personalizada`. |
-| `tamanhosTurmas` | vazio | Obrigatório no método personalizado; se a soma divergir, é reajustada proporcionalmente. |
-| `pesosTurmas` | vazio | Pesos opcionais no método proporcional. |
-| `equilibrarModalidades` | `true` | Distribui modalidades/subcotas entre turmas. |
-| `excluirDesistentes` | `true` | Impede convocação de desistentes. |
-| `vagasPorSegmento` | `null` | Substitui os percentuais por contagens manuais; a soma deve igualar `vagasTotais`. |
+| `observacao` | vazio | Texto livre guardado no cenário. |
 
-## 4. Regras e fórmulas do edital
+Os três percentuais devem somar 100%. A interface mostra o limite de ampla disponível e um aviso quando qualquer valor é limitado pelas vagas restantes.
 
-Referência: **Edital nº 01/2024 — SEAS/SPS, DOE 27/03/2024**.
+### 3.1 O que foi removido
 
-### 4.1 Distribuição entre segmentos
+Não existem mais: reserva feminina, percentual de mulheres, marcação manual de candidatas, critérios alternativos de classificação, método de turmas, tamanhos/pesos personalizados, vagas manuais por segmento, prioridade por dupla elegibilidade e indicadores de subcotas femininas. A ordem é sempre a oficial; a distribuição respeita os saldos reais e os percentuais configurados.
 
-Com percentuais `A` (ampla), `N` (negros) e `P` (PcD), `A + N + P = 100`:
+## 4. Regras e fórmulas
 
-- **Comercial (padrão, item 72.1)**: `NEG = arredondamentoComercial(T × N/100)`, `PCD = arredondamentoComercial(T × P/100)`, `AD = T − NEG − PCD`.
-- **Baixo/cima**: mesma lógica com `floor`/`ceil`; a ampla absorve o resíduo.
-- **Maior resto**: `distribuirProporcional` reparte por maiores frações e garante soma exata.
+Referência: **Edital nº 01/2024 — SEAS/SPS, DOE 27/03/2024**, itens 5, 12, 61, 70, 71, 72, 72.1, 73, 74, 76, 144 e 155.
 
-Exemplo oficial: `T = 680`, `N = 20%`, `P = 5%` → `136`, `34`, `510 AD`.
+### 4.1 Vagas por modalidade
 
-### 4.2 Reserva de mulheres — item 12 (e opção do item 5)
+**Modo B** — a quantidade digitada é a ampla (`AMPLA`) e as reservas são derivadas dela:
 
-- A reserva é uma **subcota dentro de AD, NEG e PcD**, nunca uma quarta modalidade.
-- Padrão (`segmento`): para cada segmento com `S` vagas, `M = distribuirProporcional(S, [25, 75], arredondamento)[0]`. As demais `S − M` são vagas gerais daquele segmento.
-- Alternativa (`total`): calcula 25% de `T` e rateia entre os segmentos com `distribuirComCap`, respeitando o teto de cada segmento.
-- Fortaleza com 680 vagas gera **171** reservas para mulheres pela base por segmento (`128 + 34 + 9`), contra 170 de 25% de 680. A diferença é de arredondamento e fica registrada como aviso; a base `total` pode ser escolhida para adotar exatamente 170.
-- Vagas de mulheres não preenchidas **revertem ao pool geral do próprio segmento**; não aumentam o total de vagas.
-- Os dados oficiais não contêm sexo/gênero. Sem marcação manual, nenhuma subcota de mulher é preenchida e um aviso é emitido.
+```
+NEG = arredondamentoComercial(AMPLA × %negros / %ampla)
+PCD = arredondamentoComercial(AMPLA × %pcd   / %ampla)
+AD  = AMPLA limitada às vagas de ampla disponíveis
+```
 
-### 4.3 Elegibilidade, itens 73, 74 e 144
+`arredondamentoComercial(x) = floor(x + 0,5 + 1e-12)`.
 
+Cada reserva é limitada ao saldo disponível da respectiva modalidade. Se houver limitação, um aviso é registrado. Nenhum arredondamento cria vaga extra: `NEG + PCD + AD` é sempre o total realmente planejado. Com os percentuais oficiais e `AMPLA = 510`, o resultado é `510 AD / 136 NEG / 34 PCD` (total 680); com `AMPLA = 107`, resulta `107 / 28 / 7` (total 142).
+
+**Modo A** — o plano vem do saldo real de cada modalidade após a T1 oficial; negros e PcD **não** são derivados da ampla:
+
+```
+AD  = min(AMPLA informada, vagas.AD  − T1.AD)
+NEG =            vagas.NEG − T1.NEG
+PCD =            vagas.PCD − T1.PCD
+```
+
+Em Fortaleza: `199 / 87 / 19 = 305`. Se a ampla informada for menor que seu saldo, a diferença é avisada e não é ofertada; nenhuma modalidade ultrapassa suas vagas.
+
+### 4.2 Distribuição entre turmas
+
+**Modo B** — cada modalidade é repartida separadamente entre as turmas:
+
+```
+parte_i = distribuirProporcional(vagasModalidade, pesos iguais, "comercial")
+última  = vagasModalidade − soma(das turmas intermediárias)
+```
+
+**Modo A** — as turmas intermediárias aplicam os percentuais configurados ao **total** da turma; a última não reaplica percentuais e recebe o saldo exato de cada modalidade:
+
+```
+parte_i            = floor(totalSaldo / quantidadeTurmas)        (i < última)
+[AD,NEG,PCD]_i     = distribuirSegmentos(parte_i, percentuais)   (i < última)
+[AD,NEG,PCD]_última = saldo − soma(das turmas intermediárias)
+```
+
+Se a cota de uma modalidade exceder seu saldo, ela é limitada e o excedente passa para a turma de fechamento, com aviso na auditoria. Com `199/87/19` e duas turmas: T2 `114/30/8 = 152` e T3 `85/57/11 = 153` — total 305, que somados à T1 oficial de 375 chegam às 680 vagas, sem saldo remanescente. A soma das cotas é sempre exatamente o saldo, sem vagas extras por arredondamento.
+
+### 4.3 Ordem e elegibilidade
+
+- A ordenação usa `classGeral` (e `ordem` apenas como desempate técnico), preservando os desempates oficiais do item 155.
 - `AD`: qualquer candidato elegível, inclusive negros e PcD.
-- `NEG`: candidatos com `eNegro` (inclui `PcD e Negro` e `Negro ESPECIAL`).
-- `PCD`: candidatos com `ePcD` (inclui `PcD e Negro`).
-- Quando um negro entra em uma vaga de ampla, ele **não consome** a reserva de negros (itens 74 e 144). A modalidade efetiva consta em `alocados[].modalidade` e na justificativa.
-- Em dupla elegibilidade, a prioridade configurável decide se a vaga é contabilizada em `NEG` ou `PCD` (padrão: `NEG`).
+- `NEG`: candidatos com `eNegro`.
+- `PCD`: candidatos com `ePcD`.
+- Um negro aprovado dentro das vagas de ampla não consome a reserva de negros (itens 74 e 144); o mesmo princípio vale para PcD na ampla.
+- Desistentes não são convocados.
+- Um pedido já convocado em uma turma nunca aparece em outra.
 
-### 4.4 Reversão de vagas — itens 71 e 76
+### 4.4 Reversão de reservas não preenchidas
 
-Após preencher as subcotas e os segmentos, se faltarem vagas para atingir `vagasTotais`, o motor completa a ampla com os candidatos restantes na ordem escolhida (`REMANESCENTE`) e registra aviso. É o comportamento de vagas de negro/PcD não ocupadas que retornam à ampla.
+Se uma reserva não for preenchida por falta de candidatos elegíveis, a vaga reverte para a ampla, respeitando o limite da ampla e a classificação geral (itens 71 e 76). A justificativa do candidato registra `REMANESCENTE`.
 
-### 4.5 Ordem oficial — item 155
+### 4.5 Modalidade efetiva da T1 oficial
 
-`ordenarCandidatos` com `criterioClassificacao = 'oficial'` usa `ordem` e `classGeral` já calculados na página oficial. Os critérios alternativos apenas reordenam a simulação e geram aviso de que não substituem os desempates oficiais.
+A T1 publicada informa o bloco de publicação e a coluna `VAGA`. Quando um candidato do bloco de negros aparece em vaga de ampla, prevalece a **vaga efetiva** (`AD`), conforme item 74; a justificativa explica a divergência. A T1 não é recalculada.
 
-### 4.6 Turmas
+### 4.6 Controle acumulado
 
-Tamanhos por `proporcional` (iguais ou com pesos), `igualitaria` (blocos sequenciais) ou `personalizada`. A divisão equilibra `modalidade|submodalidade` entre as turmas, ordena cada turma pela classificação geral e valida: nenhum pedido duplicado, nenhum perdido e soma exata de convocados. Turmas vazias são permitidas se houver mais turmas que convocados.
+Para cada modalidade:
 
-### 4.7 Convocações sucessivas e comparação
+```
+saldo = total previsto no edital
+        − convocados na T1 (quando o modo A a inclui)
+        − convocados nas turmas simuladas
+```
 
-Cada execução recebe explicitamente os pedidos já alocados e produz plano, alocação, turmas e resumo próprios. O histórico mantém todas as convocações; `removerUltimaConvocacao` desfaz apenas a última. `compararCenarios` cruza dois cenários e aponta entradas, saídas, mudanças de turma/modalidade, diferença de vagas por segmento e diferença de CR.
+`disponíveis` conta candidatos não convocados e não desistentes que possuem aquele atributo de elegibilidade. O controle é atualizado a cada turma e exibido em **Saldos** e no resumo de **Resultados**.
 
-## 5. Persistência
+### 4.7 Auditoria
 
-- `SEAS_SIM_CENARIOS_V1`: array de cenários compactos no `localStorage`.
+Cada alocado recebe uma justificativa com classificação geral, modalidade, intervalo da vaga e item do edital aplicável. Cada não alocado recebe motivo objetivo: desistência, já convocado ou não alcance de vaga na turma. A busca por candidato mostra o que aconteceu com ele em cada convocação do cenário.
+
+## 5. Persistência e cenários
+
+- `SEAS_SIM_CENARIOS_V1`: array de cenários compactos (sem candidatos duplicados nas turmas).
 - `SEAS_SIM_ATIVO_V1`: id do cenário ativo.
-- Cenários serializados não incluem funções nem referências ao DOM; `desserializarCenario` reconstrói convocações, planos e turmas.
-- Nada é enviado a servidores. O GoatCounter existente continua apenas no site original.
+- Cenários antigos da versão anterior são reiniciados ao serem carregados, para não misturar regras removidas.
+- `serializarCenario`, `desserializarCenario`, `clonarCenario`, `reidratarCenario`, `removerUltimaConvocacao` e `compararCenarios` formam a API de persistência e comparação do motor.
+- Nada é enviado a servidores; o GoatCounter existente continua apenas no site original.
 
 ## 6. Arquitetura
 
 ```
-index.html (dados oficiais, somente leitura)
-  ├─ simulacao/dados-oficiais.js  → parser UMD/Node das tabelas oficiais
-  ├─ simulacao/engine.js          → motor puro (plano, alocação, turmas, cenários)
-  ├─ simulacao/ui.js              → estado, persistência, renderização e eventos
-  └─ simulacao/simulacao.css      → estilos escopados ao modo simulação
+index.html                    dados oficiais e integração da aba (somente leitura)
+├── simulacao/dados-oficiais.js   parser UMD/Node das tabelas oficiais
+├── simulacao/engine.js           motor puro: plano, alocação, turmas, cenários
+├── simulacao/ui.js               estado, persistência, renderização e eventos
+└── simulacao/simulacao.css       estilos escopados ao modo simulação
 
-test/engine.test.js          → regras do motor e integridade
-test/dados-oficiais.test.js  → parser e leitura de DOM
-test/integridade.test.js     → paridade com os dados oficiais
+test/dados-oficiais.test.js   parser e leitura de DOM
+test/engine.test.js           regras do motor e ausência das opções removidas
+test/integridade.test.js      paridade com os dados oficiais e T1 preservada
 ```
 
-O motor não toca o DOM e não modifica os dados oficiais. A UI obtém os dados com `DadosOficiais.extrairDoDocumento(document)` e chama `Engine.executarConvocacao(candidatos, config, estado)`. Ambos os módulos são UMD: funcionam como globais `window.SimuladorSEAS.Engine` / `.DadosOficiais` no navegador e via `require()` no Node.
+O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
 
 ## 7. Auditoria Graphify
 
-Foi usada a instalação **já existente** (`graphifyy` 0.9.42, invocada por `py -m graphify`); nada foi reinstalado ou reconfigurado. O CLI avisa que a skill local é 0.9.111, versão mais nova que o pacote — isso não afetou a extração AST local, que não exige chave de API.
+Foi usada a instalação já existente (`graphifyy` 0.9.42, via `py -m graphify`); nada foi reinstalado ou reconfigurado. O CLI avisa que a skill local é 0.9.111, mais nova que o pacote; a extração é AST/local e não exige chave de API.
 
-- **Antes**: o repositório continha apenas `index.html`. O extrator `code-only` do Graphify não indexa HTML, então o grafo "antes" ficou com **0 nós**; a mudança no `index.html` foi auditada à parte por `git diff` (4 linhas adicionadas, 1 linha substituída, sem alteração de tabelas/textos oficiais).
-- **Depois**: **188 nós** e **498 arestas** no grafo pós-build (508 arestas brutas, 10 pontas pendentes de referências AST, 0 colapsos de mesmo par de extremidades). Arquivos indexados: `engine.js` (37 nós), `ui.js` (81), `dados-oficiais.js` (15), os três testes (26), `README.md` (20) e `package.json` (9).
-- **Nós de arquitetura** (`god-nodes`): `esc()` (29), `fmt()` (27), `executarAcao()` (24), `cidadeAtual()`/`render()` (21), `toast()` (19), `persistirAtivo()` (18), `renderResultadosSecao()` (15), `extrairCidade()` (11).
-- **Consulta de arquitetura**: uma busca por "alocação por modalidade e reserva de mulheres" alcançou `vagasRestantes`, `alocar`, `calcularPlanoVagas`, `distribuirSegmentos`, `dividirTurmas`, `ordenarCandidatos`, `candidatoElegivel` e as renderizações de resultados/auditoria, confirmando o fluxo descrito na seção 6.
+- **Antes desta correção**: 189 nós, 455 arestas brutas, 12 pontas pendentes e 443 arestas após o build.
+- **Depois da correção**: 191 nós, 466 arestas brutas, 12 pontas pendentes e 454 arestas após o build. O grafo foi reconstruído com `update . --no-cluster --force`; `engine.js`, `ui.js`, os testes e o README estão representados.
+- **`diagnose multigraph`**: 0 arestas duplicadas, 0 laços, 0 colapsos de mesma extremidade; as 12 pontas pendentes são referências AST externas ao recorte local.
+- **`affected` e `query`**: `calcularPlanoPorSaldo()` e `distribuirTurmasPorSaldo()` são chamados por `gerarSimulacao()`, que segue para `executarConvocacao()`/`dividirTurmas()` e para `renderResultadosSecao()`/`renderSaldosSecao()`/`renderAuditoriaSecao()`; o caminho do Modo B (`calcularVagasPorModalidade()`/`distribuirTurmasPorModalidade()`) permanece separado. A consulta também alcança `configPadrao()`, `trocarModo()` e a seção de fórmulas do README.
+- Nenhuma referência às regras removidas aparece no código-fonte; o teste específico falha se elas retornarem.
 
 ## 8. Testes
 
 ```powershell
 node --check simulacao/engine.js
-node --check simulacao/dados-oficiais.js
 node --check simulacao/ui.js
+node --check test/engine.test.js
 node --test
 ```
 
-Resultado verificado: **31 testes, 31 aprovados, 0 falhas**. `npm.cmd test` também executa `node --test` e passou; no PowerShell, `npm test` pode ser bloqueado pela política de execução de scripts (`npm.ps1`). Use `node --test` diretamente — `node --test test` falha no Node 24 desta máquina.
+Resultado verificado: **36 testes, 36 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
 
-Cobertura: distribuição oficial 510/136/34, arredondamentos, soma exata, subcota de mulheres (inclusive fora do corte e com reversão), itens 71/74/76/144, dupla elegibilidade, desistentes, turmas, serialização, comparação, vagas restantes, paridade Mode A/B e integridade dos textos/tabelas oficiais.
+Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, Modo B desde a primeira turma, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
+
+A integridade byte a byte do conteúdo oficial também foi conferida: desconsideradas as inclusões da aba Simulação no `index.html`, o conteúdo oficial permanece idêntico ao da versão anterior ao módulo. `verify-official.js` confirma `igual: true` e as 48 tabelas oficiais.
 
 ## 9. Limitações
 
-- **Sexo/gênero não existe nos dados oficiais**; a reserva de mulheres depende de marcação manual por cenário.
-- A base `segmento` do item 12 pode gerar 171 reservas em Fortaleza, enquanto 25% de 680 é 170; a diferença é de arredondamento e está documentada e é configurável.
-- Regras de classificação alternativas são apenas simulações e não substituem os critérios oficiais de desempate do item 155.
-- Cenários vivem no `localStorage` do navegador; limpar dados ou trocar de navegador remove os cenários salvos.
-- Graphify foi usado em modo **AST/local** (sem chave de API), sem rótulos semânticos de comunidades; o pacote instalado é mais antigo que a skill disponível.
-- O módulo não altera nem substitui atos oficiais, editais ou nomeações; é uma ferramenta de estudo de cenários.
+- Os dados oficiais não contêm sexo/gênero; por isso a reserva feminina foi removida em vez de estimada.
+- No Modo A o fechamento integral depende de existirem candidatos elegíveis suficientes em cada modalidade; se faltarem, a reversão dos itens 71/76 registra o remanescente em vez de inventar vagas. Nos dados oficiais das três cidades há folga suficiente e o saldo final é zero.
+- No navegador de teste com arquivo `file://`, o `localStorage` pode ser descartado em recarga; a serialização e a persistência dentro da sessão foram validadas, e os testes cobrem o ciclo completo no Node.
+- Graphify opera em modo AST/local, sem rótulos semânticos de comunidades e com aviso de versão mais antiga que a skill.
+- O módulo não altera nem substitui atos oficiais, editais ou nomeações; é apenas uma ferramenta de estudo de cenários.

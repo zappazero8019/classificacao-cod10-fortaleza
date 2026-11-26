@@ -1,18 +1,16 @@
 /*
- * Simulador SEAS — motor de simulação de classificações, vagas e convocações.
+ * Simulador SEAS — motor de simulação de convocações e turmas.
  *
- * Regras implementadas (Edital nº 01/2024 – SEAS/SPS, DOE 27/03/2024):
- *  - Item 12: 25% das vagas de CADA segmento (ampla, negro e PcD) para mulheres.
+ * Regras oficiais preservadas (Edital nº 01/2024 – SEAS/SPS, DOE 27/03/2024):
  *  - Item 61: 5% das vagas para PcD.
- *  - Item 72: 20% das vagas para negros.
- *  - Item 72.1: arredondamento comercial da reserva de negros.
- *  - Item 74: negros aprovados dentro das vagas de ampla não são computados na reserva.
- *  - Item 76: vagas de negro não ocupadas revertem para ampla.
- *  - Item 71: vagas de PcD não ocupadas migram para ampla.
- *  - Item 144: negros concorrem concomitantemente à ampla e à reserva.
- *  - Item 155: ordem oficial de classificação/desempate (a página já a aplica).
+ *  - Itens 72 e 72.1: 20% das vagas para negros; arredondamento comercial.
+ *  - Itens 71 e 76: vagas de reserva não ocupadas revertem para a ampla.
+ *  - Itens 74 e 144: negro aprovado dentro da ampla não consome a reserva.
+ *  - Item 155: a classificação geral já contém os desempates oficiais.
  *
- * O motor é puro: não lê nem altera o DOM e não modifica os dados oficiais.
+ * Critérios alternativos de ordenação foram removidos: a classificação geral
+ * é a única fonte de ordem. O motor é puro: não lê nem altera o DOM e não
+ * modifica os dados oficiais.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -23,7 +21,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var VERSAO = '1.0.0';
+  var VERSAO = '2.0.0';
 
   var MODALIDADES = {
     AD: { id: 'AD', nome: 'Ampla concorrência', curto: 'Ampla', cor: '#4472c4' },
@@ -32,30 +30,6 @@
   };
 
   var ORDEM_MODALIDADES = ['AD', 'NEG', 'PCD'];
-
-  var ARREDONDAMENTOS = {
-    comercial: 'Comercial (0,5 sobe) — regra do item 72.1',
-    baixo: 'Para baixo, com sobras na ordem dos segmentos',
-    cima: 'Para cima, com corte nos últimos segmentos',
-    maiorResto: 'Maior resto (Hamilton)'
-  };
-
-  var BASES_MULHERES = {
-    segmento: '25% dentro de cada segmento (item 12)',
-    total: '25% do total, rateado entre os segmentos (item 5)'
-  };
-
-  var CRITERIOS = {
-    oficial: 'Ordem oficial da classificação geral (item 155)',
-    simulacao_nota_pedido: 'Simulação: nota decrescente e pedido crescente',
-    simulacao_nota_nome: 'Simulação: nota decrescente e nome crescente'
-  };
-
-  var METODOS_TURMAS = {
-    proporcional: 'Proporcional (equilibra as modalidades entre as turmas)',
-    igualitaria: 'Igualitária (blocos de tamanho igual)',
-    personalizada: 'Personalizada (tamanhos informados)'
-  };
 
   function numero(valor, padrao) {
     var n = typeof valor === 'number' ? valor : parseFloat(String(valor == null ? '' : valor).replace(',', '.'));
@@ -77,14 +51,13 @@
     return JSON.parse(JSON.stringify(obj));
   }
 
+  function arredondarComercial(x) {
+    return Math.floor(x + 0.5 + 1e-12);
+  }
+
   /**
-   * Distribui um total inteiro segundo pesos.
-   * Métodos:
-   *  - comercial: arredonda cada cota (0,5 sobe) e corrige a diferença pelo maior/menor resto.
-   *  - baixo: trunca e distribui as sobras na ordem dos segmentos.
-   *  - cima: arredonda para cima e retira o excesso dos últimos segmentos.
-   *  - maiorResto: trunca e distribui as sobras pelo maior resto.
-   * Sempre devolve inteiros que somam exatamente `total`.
+   * Distribui um total inteiro segundo pesos, garantindo soma exata.
+   * Usado apenas para repartir cada modalidade entre as turmas.
    */
   function distribuirProporcional(total, pesos, metodo) {
     total = Math.max(0, inteiro(total, 0));
@@ -97,51 +70,42 @@
     var brutos = ps.map(function (p) { return total * p / somaPesos; });
     var base;
     if (metodo === 'cima') base = brutos.map(function (x) { return Math.ceil(x - 1e-12); });
-    else if (metodo === 'comercial') base = brutos.map(function (x) { return Math.floor(x + 0.5 + 1e-12); });
+    else if (metodo === 'comercial') base = brutos.map(function (x) { return arredondarComercial(x); });
     else base = brutos.map(function (x) { return Math.floor(x + 1e-12); });
 
     var restos = brutos.map(function (x, i) {
-      return { i: i, resto: x - Math.floor(x + 1e-12), bruto: x };
+      return { i: i, resto: x - Math.floor(x + 1e-12) };
     });
     var dif = total - somaArray(base);
 
-    function maiorRestoOrdem() {
+    function ordemMaioresRestos() {
       return restos.slice().sort(function (a, b) {
         return (b.resto - a.resto) || (a.i - b.i);
       }).map(function (x) { return x.i; });
     }
-    function menorRestoOrdem() {
+    function ordemMenoresRestos() {
       return restos.slice().sort(function (a, b) {
         return (a.resto - b.resto) || (b.i - a.i);
       }).map(function (x) { return x.i; });
     }
 
     if (dif > 0) {
-      var ordemAdd;
-      if (metodo === 'baixo') ordemAdd = restos.map(function (x) { return x.i; });
-      else ordemAdd = maiorRestoOrdem();
+      var ordemAdd = metodo === 'baixo' ? restos.map(function (x) { return x.i; }) : ordemMaioresRestos();
       for (var k = 0; k < dif; k++) base[ordemAdd[k % ordemAdd.length]]++;
     } else if (dif < 0) {
-      var ordemDel;
-      if (metodo === 'cima') ordemDel = restos.map(function (x) { return x.i; }).reverse();
-      else ordemDel = menorRestoOrdem();
+      var ordemDel = metodo === 'cima' ? restos.map(function (x) { return x.i; }).reverse() : ordemMenoresRestos();
       var faltam = -dif;
       var guarda = 0;
       while (faltam > 0 && guarda++ < 10000) {
         var removeu = false;
         for (var j = 0; j < ordemDel.length && faltam > 0; j++) {
           var idx = ordemDel[j];
-          if (base[idx] > 0) {
-            base[idx]--;
-            faltam--;
-            removeu = true;
-          }
+          if (base[idx] > 0) { base[idx]--; faltam--; removeu = true; }
         }
         if (!removeu) break;
       }
     }
 
-    // Segurança: garante a soma exata mesmo em casos extremos.
     var ajuste = total - somaArray(base);
     var pos = 0;
     while (ajuste > 0) { base[pos % base.length]++; ajuste--; pos++; }
@@ -156,60 +120,15 @@
   }
 
   /**
-   * Distribui `total` entre posições com capacidade máxima (caps), proporcionalmente
-   * aos pesos. Usado para ratear a reserva de mulheres (base "total") sem estourar
-   * as vagas de cada segmento.
-   */
-  function distribuirComCap(total, pesos, caps) {
-    var n = pesos.length;
-    var res = new Array(n).fill(0);
-    var restante = Math.max(0, inteiro(total, 0));
-    var ativos = [];
-    for (var i = 0; i < n; i++) if (caps[i] > 0) ativos.push(i);
-    var guarda = 0;
-    while (restante > 0 && ativos.length && guarda++ < 1000) {
-      var somaPesos = 0;
-      for (var a = 0; a < ativos.length; a++) somaPesos += Math.max(0, pesos[ativos[a]]);
-      if (somaPesos <= 0) {
-        // Sem pesos: distribui igualmente entre os ativos.
-        for (var b = 0; b < ativos.length && restante > 0; b++) {
-          var ib = ativos[b];
-          if (res[ib] < caps[ib]) { res[ib]++; restante--; }
-        }
-      } else {
-        var cotas = distribuirProporcional(restante, ativos.map(function (i2) { return pesos[i2]; }), 'maiorResto');
-        var adicionado = 0;
-        for (var c = 0; c < ativos.length; c++) {
-          var ic = ativos[c];
-          var espaco = caps[ic] - res[ic];
-          var qtd = Math.min(cotas[c], espaco);
-          res[ic] += qtd;
-          adicionado += qtd;
-          if (res[ic] >= caps[ic]) ativos[c] = -1;
-        }
-        ativos = ativos.filter(function (x) { return x >= 0; });
-        if (adicionado === 0) break;
-        restante -= adicionado;
-      }
-    }
-    return res;
-  }
-
-  /**
-   * Distribui as vagas entre os três segmentos.
-   * Para os métodos de arredondamento, a ampla concorrência recebe o resíduo
-   * (total - negros - PcD), como no edital: os percentuais de 20% e 5% são
-   * aplicados e arredondados; a ampla é o restante.
+   * Distribuição oficial entre os três segmentos. A ampla absorve o resíduo.
    */
   function distribuirSegmentos(total, p, metodo) {
     total = Math.max(0, inteiro(total, 0));
-    metodo = metodo || 'comercial';
-    var pesos = [numero(p.ampla, 75), numero(p.negros, 20), numero(p.pcd, 5)];
-    if (metodo === 'maiorResto') return distribuirProporcional(total, pesos, 'maiorResto');
+    var pesos = [numero(p && p.ampla, 75), numero(p && p.negros, 20), numero(p && p.pcd, 5)];
     function arred(x) {
       if (metodo === 'baixo') return Math.floor(x + 1e-12);
       if (metodo === 'cima') return Math.ceil(x - 1e-12);
-      return Math.floor(x + 0.5 + 1e-12);
+      return arredondarComercial(x);
     }
     var neg = Math.max(0, Math.min(total, arred(total * pesos[1] / 100)));
     var pcd = Math.max(0, Math.min(total - neg, arred(total * pesos[2] / 100)));
@@ -234,98 +153,47 @@
     if (Math.abs(soma - 100) > 0.01) {
       erros.push('A soma de ampla + negros + PcD deve ser 100% (atual: ' + soma.toFixed(2).replace('.', ',') + '%).');
     }
-    var mulheres = numero(p.mulheres, 25);
-    if (mulheres < 0 || mulheres > 100) erros.push('O percentual de mulheres deve estar entre 0% e 100%.');
+    if (ad <= 0) erros.push('O percentual da ampla deve ser maior que zero: as reservas são calculadas em relação a ela.');
     return erros;
   }
 
   function normalizarConfig(config) {
     config = config || {};
-    var p = config.percentuais || config;
-    var cfg = {
+    var p = config.percentuais || {};
+    return {
       cidade: config.cidade || null,
-      modo: config.modo || 'ZERO',
-      vagasTotais: inteiro(config.vagasTotais != null ? config.vagasTotais : config.vagas, 0),
-      percentuais: {
-        ampla: numero(p.ampla != null ? p.ampla : p.percentualAmpla, 75),
-        negros: numero(p.negros != null ? p.negros : p.percentualNegros, 20),
-        pcd: numero(p.pcd != null ? p.pcd : p.percentualPcD, 5),
-        mulheres: numero(p.mulheres != null ? p.mulheres : p.percentualMulheres, 25)
-      },
-      arredondamento: config.arredondamento || 'comercial',
-      baseReservaMulheres: config.baseReservaMulheres || 'segmento',
-      prioridadeDupla: config.prioridadeDupla || 'NEG',
-      criterioClassificacao: config.criterioClassificacao || 'oficial',
+      modo: config.modo === 'A' ? 'A' : 'B',
       quantidadeTurmas: inteiro(config.quantidadeTurmas != null ? config.quantidadeTurmas : config.turmas, 1),
-      metodoTurmas: config.metodoTurmas || 'proporcional',
-      tamanhosTurmas: Array.isArray(config.tamanhosTurmas) ? config.tamanhosTurmas.map(function (x) { return inteiro(x, 0); }) : null,
-      pesosTurmas: Array.isArray(config.pesosTurmas) ? config.pesosTurmas.map(function (x) { return Math.max(0, numero(x, 0)); }) : null,
-      equilibrarModalidades: config.equilibrarModalidades !== false,
-      vagasPorSegmento: null,
-      excluirDesistentes: config.excluirDesistentes !== false,
+      quantidadeAmpla: inteiro(config.quantidadeAmpla != null ? config.quantidadeAmpla : config.ampla, 0),
+      percentuais: {
+        ampla: numero(p.ampla != null ? p.ampla : 75, 75),
+        negros: numero(p.negros != null ? p.negros : 20, 20),
+        pcd: numero(p.pcd != null ? p.pcd : 5, 5)
+      },
       observacao: config.observacao || ''
     };
-    if (config.vagasPorSegmento && typeof config.vagasPorSegmento === 'object') {
-      cfg.vagasPorSegmento = {
-        AD: inteiro(config.vagasPorSegmento.AD, 0),
-        NEG: inteiro(config.vagasPorSegmento.NEG, 0),
-        PCD: inteiro(config.vagasPorSegmento.PCD, 0)
-      };
-    }
-    return cfg;
   }
 
   function validarConfig(config) {
     var cfg = normalizarConfig(config);
     var erros = validarPercentuais(cfg.percentuais);
     var avisos = [];
-
-    if (!cfg.vagasTotais || cfg.vagasTotais < 1) erros.push('A quantidade total de vagas deve ser maior que zero.');
-    if (cfg.quantidadeTurmas < 1) erros.push('A quantidade de turmas deve ser pelo menos 1.');
-    if (!ARREDONDAMENTOS[cfg.arredondamento]) erros.push('Método de arredondamento inválido.');
-    if (!BASES_MULHERES[cfg.baseReservaMulheres]) erros.push('Base da reserva de mulheres inválida.');
-    if (!CRITERIOS[cfg.criterioClassificacao]) erros.push('Critério de classificação inválido.');
-    if (!METODOS_TURMAS[cfg.metodoTurmas]) erros.push('Método de distribuição de turmas inválido.');
-    if (cfg.prioridadeDupla !== 'NEG' && cfg.prioridadeDupla !== 'PCD') erros.push('Prioridade para candidatos negros e PcD inválida.');
-
-    if (cfg.vagasPorSegmento) {
-      var somaSeg = cfg.vagasPorSegmento.AD + cfg.vagasPorSegmento.NEG + cfg.vagasPorSegmento.PCD;
-      if (cfg.vagasPorSegmento.AD < 0 || cfg.vagasPorSegmento.NEG < 0 || cfg.vagasPorSegmento.PCD < 0) {
-        erros.push('As vagas por segmento não podem ser negativas.');
-      }
-      if (somaSeg !== cfg.vagasTotais) {
-        erros.push('A soma das vagas por segmento (' + somaSeg + ') deve ser igual ao total de vagas (' + cfg.vagasTotais + ').');
-      }
+    if (cfg.quantidadeTurmas < 1 || cfg.quantidadeTurmas > 99) {
+      erros.push('A quantidade de turmas simuladas deve estar entre 1 e 99.');
     }
-
-    if (cfg.metodoTurmas === 'personalizada') {
-      if (!cfg.tamanhosTurmas || cfg.tamanhosTurmas.length !== cfg.quantidadeTurmas) {
-        erros.push('Informe um tamanho para cada uma das ' + cfg.quantidadeTurmas + ' turmas.');
-      } else {
-        var somaT = somaArray(cfg.tamanhosTurmas);
-        if (somaT !== cfg.vagasTotais) {
-          avisos.push('A soma dos tamanhos das turmas (' + somaT + ') difere do total de vagas (' + cfg.vagasTotais + '); os tamanhos serão ajustados proporcionalmente ao número de convocados.');
-        }
-        if (cfg.tamanhosTurmas.some(function (x) { return x < 0; })) {
-          erros.push('Os tamanhos das turmas não podem ser negativos.');
-        }
-      }
-    }
-
-    if (cfg.criterioClassificacao !== 'oficial') {
-      avisos.push('Critério de classificação de simulação: ele NÃO substitui os critérios oficiais de desempate do item 155 do edital. A ordem oficial é a recomendada.');
-    }
-    if (cfg.percentuais.mulheres > 0) {
-      avisos.push('A reserva de mulheres depende de identificação de sexo. Os dados oficiais do projeto NÃO trazem esse campo; marque as candidatas manualmente no cenário. Sem marcações, as vagas de mulheres revertem ao pool do segmento.');
-    }
-
+    if (cfg.quantidadeAmpla < 0) erros.push('A quantidade de convocados da ampla não pode ser negativa.');
+    if (cfg.quantidadeAmpla === 0) avisos.push('Informe a quantidade de convocados da ampla para gerar a simulação.');
     return { ok: erros.length === 0, erros: erros, avisos: avisos, config: cfg };
   }
 
   /**
-   * Calcula o plano de vagas por segmento e a sub-reserva de mulheres.
+   * Converte a quantidade informada de convocados da ampla nas contagens das
+   * modalidades reservadas. Nunca cria vagas além dos limites disponíveis.
+   *
+   *   NEG = arredondamentoComercial(AMPLA × %negros / %ampla)
+   *   PCD = arredondamentoComercial(AMPLA × %pcd   / %ampla)
    */
-  function calcularPlanoVagas(config) {
+  function calcularVagasPorModalidade(config, opcoes) {
     var cfg = normalizarConfig(config);
     var validacao = validarConfig(cfg);
     if (!validacao.ok) {
@@ -334,88 +202,182 @@
       throw e;
     }
     var p = cfg.percentuais;
-    var seats;
-    var origemSegmentos;
-    if (cfg.vagasPorSegmento) {
-      seats = [cfg.vagasPorSegmento.AD, cfg.vagasPorSegmento.NEG, cfg.vagasPorSegmento.PCD];
-      origemSegmentos = 'personalizada';
-    } else {
-      seats = distribuirSegmentos(cfg.vagasTotais, p, cfg.arredondamento);
-      origemSegmentos = 'percentual';
+    var disp = (opcoes && opcoes.vagasDisponiveis) || {};
+    function limite(valor) {
+      if (valor == null) return Infinity;
+      return Math.max(0, inteiro(valor, 0));
     }
-
-    var mulheresPorSegmento;
-    var mulheresTotal;
-    if (p.mulheres <= 0) {
-      mulheresPorSegmento = [0, 0, 0];
-      mulheresTotal = 0;
-    } else if (cfg.baseReservaMulheres === 'segmento') {
-      mulheresPorSegmento = seats.map(function (s) {
-        var r = distribuirProporcional(s, [p.mulheres, 100 - p.mulheres], cfg.arredondamento);
-        return Math.min(s, r[0]);
-      });
-      mulheresTotal = somaArray(mulheresPorSegmento);
-    } else {
-      mulheresTotal = distribuirProporcional(cfg.vagasTotais, [p.mulheres, 100 - p.mulheres], cfg.arredondamento)[0];
-      mulheresPorSegmento = distribuirComCap(mulheresTotal, seats, seats);
-      mulheresTotal = somaArray(mulheresPorSegmento);
-    }
-
-    var segments = ORDEM_MODALIDADES.map(function (id, i) {
-      var m = MODALIDADES[id];
-      return {
-        id: id,
-        nome: m.nome,
-        curto: m.curto,
-        cor: m.cor,
-        percentual: id === 'AD' ? p.ampla : id === 'NEG' ? p.negros : p.pcd,
-        vagas: seats[i],
-        vagasMulheres: mulheresPorSegmento[i],
-        vagasGerais: seats[i] - mulheresPorSegmento[i],
-        preenchidas: 0,
-        mulheresPreenchidas: 0,
-        vagasNaoPreenchidas: 0
-      };
-    });
+    var maxAD = limite(disp.AD), maxNEG = limite(disp.NEG), maxPCD = limite(disp.PCD);
+    var pedidoAD = Math.max(0, cfg.quantidadeAmpla);
+    var ampla = Math.min(pedidoAD, maxAD);
+    var negBruto = arredondarComercial(ampla * p.negros / p.ampla);
+    var pcdBruto = arredondarComercial(ampla * p.pcd / p.ampla);
+    var neg = Math.min(negBruto, maxNEG);
+    var pcd = Math.min(pcdBruto, maxPCD);
 
     var avisos = validacao.avisos.slice();
-    var esperado = cfg.vagasTotais * p.mulheres / 100;
-    if (p.mulheres > 0 && cfg.baseReservaMulheres === 'segmento' && Math.abs(mulheresTotal - esperado) > 0.01) {
-      avisos.push('A soma das reservas de mulheres por segmento (' + mulheresTotal + ') difere do percentual global (' + esperado.toFixed(2).replace('.', ',') + ') por arredondamento. O item 12 aplica 25% em cada segmento; o item 5 indica 25% do total. A diferença é de arredondamento e fica registrada na auditoria.');
+    if (ampla < pedidoAD) {
+      avisos.push('A quantidade de ampla foi limitada a ' + ampla + ' para respeitar as vagas disponíveis da ampla (' + maxAD + ').');
     }
-    if (somaArray(seats) !== cfg.vagasTotais) {
-      avisos.push('A soma das vagas por segmento foi ajustada para coincidir com o total.');
+    if (neg < negBruto) {
+      avisos.push('A reserva de negros foi limitada a ' + neg + ' para respeitar as vagas disponíveis (' + maxNEG + ').');
+    }
+    if (pcd < pcdBruto) {
+      avisos.push('A reserva de PcD foi limitada a ' + pcd + ' para respeitar as vagas disponíveis (' + maxPCD + ').');
     }
 
     return {
-      vagasTotais: cfg.vagasTotais,
+      AD: ampla, NEG: neg, PCD: pcd,
+      total: ampla + neg + pcd,
       percentuais: p,
-      arredondamento: cfg.arredondamento,
-      baseReservaMulheres: cfg.baseReservaMulheres,
-      origemSegmentos: origemSegmentos,
-      segments: segments,
-      reservaMulheresTotal: mulheresTotal,
+      config: cfg,
+      limites: { AD: maxAD, NEG: maxNEG, PCD: maxPCD },
       avisos: avisos
     };
   }
 
-  function ordenarCandidatos(candidatos, criterio) {
-    var arr = (candidatos || []).slice();
-    if (criterio === 'simulacao_nota_pedido') {
-      arr.sort(function (a, b) {
-        return (numero(b.nota, 0) - numero(a.nota, 0)) ||
-          (String(a.pedido).localeCompare(String(b.pedido), 'pt-BR', { numeric: true })) ||
-          (a.ordem - b.ordem);
-      });
-    } else if (criterio === 'simulacao_nota_nome') {
-      arr.sort(function (a, b) {
-        return (numero(b.nota, 0) - numero(a.nota, 0)) ||
-          String(a.nome).localeCompare(String(b.nome), 'pt-BR') ||
-          (a.ordem - b.ordem);
-      });
-    } else {
-      arr.sort(function (a, b) { return (a.ordem - b.ordem) || (a.classGeral - b.classGeral); });
+  /**
+   * Modo A: o plano vem do saldo real de cada modalidade após a T1 oficial.
+   * Negros e PcD NÃO são derivados da ampla; a ampla informada apenas limita
+   * quantas vagas de ampla serão ofertadas.
+   */
+  function calcularPlanoPorSaldo(config, opcoes) {
+    var cfg = normalizarConfig(config);
+    var validacao = validarConfig(cfg);
+    if (!validacao.ok) {
+      var e = new Error(validacao.erros.join(' '));
+      e.erros = validacao.erros;
+      throw e;
     }
+    var disp = (opcoes && opcoes.vagasDisponiveis) || {};
+    function limite(valor) {
+      return valor == null ? 0 : Math.max(0, inteiro(valor, 0));
+    }
+    var saldo = {
+      AD: limite(disp.AD), NEG: limite(disp.NEG), PCD: limite(disp.PCD)
+    };
+    var pedidoAD = Math.max(0, cfg.quantidadeAmpla);
+    var ampla = Math.min(pedidoAD, saldo.AD);
+    var avisos = validacao.avisos.slice();
+    avisos.push('Modo A: negros (' + saldo.NEG + ') e PcD (' + saldo.PCD +
+      ') usam o saldo real de cada modalidade após a T1 oficial, sem derivação da ampla.');
+    if (ampla < pedidoAD) {
+      avisos.push('A quantidade de ampla foi limitada a ' + ampla +
+        ' para respeitar o saldo disponível de ampla (' + saldo.AD + ').');
+    } else if (ampla < saldo.AD) {
+      avisos.push('A ampla informada (' + ampla + ') é menor que o saldo disponível (' +
+        saldo.AD + '); ' + (saldo.AD - ampla) + ' vaga(s) de ampla não serão ofertadas.');
+    }
+
+    return {
+      AD: ampla, NEG: saldo.NEG, PCD: saldo.PCD,
+      total: ampla + saldo.NEG + saldo.PCD,
+      percentuais: cfg.percentuais,
+      config: cfg,
+      limites: { AD: saldo.AD, NEG: saldo.NEG, PCD: saldo.PCD },
+      saldo: saldo,
+      avisos: avisos
+    };
+  }
+
+  /**
+   * Reparte cada modalidade separadamente entre as turmas. As turmas
+   * intermediárias recebem a parte proporcional; a última recebe o saldo
+   * exato, sem arredondamento que crie vagas extras.
+   */
+  function distribuirTurmasPorModalidade(vagas, quantidade, opcoes) {
+    var q = Math.max(1, inteiro(quantidade, 1));
+    var pesos = (opcoes && Array.isArray(opcoes.pesos) && opcoes.pesos.length === q)
+      ? opcoes.pesos.map(function (x) { return Math.max(0, numero(x, 1)); })
+      : new Array(q).fill(1);
+    var avisos = [];
+    var turmas = [];
+    for (var i = 0; i < q; i++) {
+      turmas.push({ numero: i + 1, rotulo: 'Turma ' + (i + 1), vagas: { AD: 0, NEG: 0, PCD: 0 }, total: 0 });
+    }
+
+    ORDEM_MODALIDADES.forEach(function (seg) {
+      var total = Math.max(0, inteiro(vagas && vagas[seg], 0));
+      var cotas = distribuirProporcional(total, pesos, 'comercial');
+      var usado = 0;
+      for (var i = 0; i < q - 1; i++) {
+        turmas[i].vagas[seg] = cotas[i];
+        usado += cotas[i];
+      }
+      turmas[q - 1].vagas[seg] = Math.max(0, total - usado);
+    });
+
+    turmas.forEach(function (t) {
+      t.total = t.vagas.AD + t.vagas.NEG + t.vagas.PCD;
+    });
+    var soma = turmas.reduce(function (a, t) { return a + t.total; }, 0);
+    var esperado = ORDEM_MODALIDADES.reduce(function (a, seg) { return a + Math.max(0, inteiro(vagas && vagas[seg], 0)); }, 0);
+    if (soma !== esperado) avisos.push('A soma das turmas (' + soma + ') foi ajustada para ' + esperado + ' convocações.');
+    return { turmas: turmas, avisos: avisos };
+  }
+
+  /**
+   * Modo A: reparte o saldo real entre as turmas. As intermediárias aplicam
+   * os percentuais configurados ao TOTAL da turma; a última recebe exatamente
+   * o que sobrou em cada modalidade, sem aplicar percentuais sobre si mesma.
+   */
+  function distribuirTurmasPorSaldo(saldo, quantidadeTurmas, percentuais, opcoes) {
+    var q = Math.max(1, inteiro(quantidadeTurmas, 1));
+    var pesos = (opcoes && Array.isArray(opcoes.pesos) && opcoes.pesos.length === q)
+      ? opcoes.pesos.map(function (x) { return Math.max(0, numero(x, 1)); })
+      : new Array(q).fill(1);
+    var somaPesos = somaArray(pesos);
+    if (somaPesos <= 0) throw new Error('A soma dos pesos deve ser maior que zero.');
+
+    var vagas = {
+      AD: Math.max(0, inteiro(saldo && saldo.AD, 0)),
+      NEG: Math.max(0, inteiro(saldo && saldo.NEG, 0)),
+      PCD: Math.max(0, inteiro(saldo && saldo.PCD, 0))
+    };
+    var total = vagas.AD + vagas.NEG + vagas.PCD;
+    var pendente = { AD: vagas.AD, NEG: vagas.NEG, PCD: vagas.PCD };
+    var turmas = [];
+    var avisos = [];
+    for (var i = 0; i < q; i++) {
+      turmas.push({ numero: i + 1, rotulo: 'Turma ' + (i + 1), vagas: { AD: 0, NEG: 0, PCD: 0 }, total: 0 });
+    }
+
+    for (var i = 0; i < q - 1; i++) {
+      // O arredondamento fica para a última turma: esta recebe o piso.
+      var parte = Math.floor(total * pesos[i] / somaPesos);
+      var cotas = distribuirSegmentos(parte, percentuais, 'comercial');
+      ORDEM_MODALIDADES.forEach(function (seg, idx) {
+        var pedido = cotas[idx];
+        var permitido = Math.min(pedido, pendente[seg]);
+        turmas[i].vagas[seg] = permitido;
+        pendente[seg] -= permitido;
+        if (permitido < pedido) {
+          avisos.push('Turma ' + (i + 1) + ': ' + (pedido - permitido) + ' vaga(s) de ' +
+            MODALIDADES[seg].curto + ' não couberam no saldo e passaram para a turma de fechamento.');
+        }
+      });
+    }
+
+    // Última turma: saldo exato de cada modalidade, sem reaplicar percentuais.
+    ORDEM_MODALIDADES.forEach(function (seg) {
+      turmas[q - 1].vagas[seg] = pendente[seg];
+    });
+    turmas.forEach(function (t) {
+      t.total = t.vagas.AD + t.vagas.NEG + t.vagas.PCD;
+    });
+    var soma = turmas.reduce(function (a, t) { return a + t.total; }, 0);
+    if (soma !== total) avisos.push('A soma das turmas (' + soma + ') foi ajustada para ' + total + ' convocações.');
+    return { turmas: turmas, avisos: avisos };
+  }
+
+  /** Maior nota para menor nota = ordem da classificação oficial (item 155). */
+  function ordenarCandidatos(candidatos) {
+    var arr = (candidatos || []).slice();
+    arr.sort(function (a, b) {
+      var ca = a.classGeral == null ? Infinity : numero(a.classGeral, Infinity);
+      var cb = b.classGeral == null ? Infinity : numero(b.classGeral, Infinity);
+      return (ca - cb) || (numero(a.ordem, 0) - numero(b.ordem, 0));
+    });
     return arr;
   }
 
@@ -427,26 +389,23 @@
   }
 
   function textoVaga(seg, indice, total) {
-    var m = MODALIDADES[seg] || { nome: seg, curto: seg };
+    var m = MODALIDADES[seg] || { curto: seg };
     return m.curto + ' ' + indice + '/' + total;
   }
 
   function justificativaAlocacao(c, seg, sub, indice, total, plano) {
     var partes = [];
     var classTxt = c.classGeral ? c.classGeral + 'º' : '—';
-    var adSeats = plano && plano.segments ? (plano.segments[0].vagas || 0) : 0;
-    if (sub === 'MULHER') {
-      partes.push('Vaga reservada a mulher no segmento ' + (MODALIDADES[seg] ? MODALIDADES[seg].nome : seg) + ' (' + indice + '/' + total + ').');
-      partes.push('Item 12: 25% das vagas de cada segmento são reservadas a candidatas mulheres.');
-    } else if (sub === 'REMANESCENTE') {
+    var adSeats = plano && plano.segments && plano.segments[0] ? (plano.segments[0].vagas || 0) : 0;
+    if (sub === 'REMANESCENTE') {
       partes.push('Vaga remanescente revertida para a ampla concorrência (' + indice + '/' + total + ').');
-      partes.push('Itens 71 e 76: vagas de PcD/negros não ocupadas migram para a ampla disputa, observada a ordem de classificação geral.');
+      partes.push('Itens 71 e 76: vagas de reserva não ocupadas migram para a ampla, observada a classificação geral.');
     } else if (seg === 'AD') {
       partes.push('Classificação geral ' + classTxt + '. Ocupa vaga de ampla concorrência (' + indice + '/' + total + ').');
       if (c.eNegro || c.ePcD) {
         partes.push('Candidato com direito a reserva, mas aprovado dentro das ' + adSeats + ' vagas de ampla; a vaga reservada não é consumida (Item 74; Item 144 para negros; Item 70 para PcD).');
       } else {
-        partes.push('Vaga de ampla concorrência preenchida pela ordem oficial de classificação.');
+        partes.push('Vaga de ampla concorrência preenchida pela ordem da classificação geral.');
       }
     } else if (seg === 'NEG') {
       partes.push('Classificação geral ' + classTxt + '. Candidato negro fora das ' + adSeats + ' vagas de ampla; ocupa vaga reservada a negros (' + indice + '/' + total + ').');
@@ -463,34 +422,28 @@
 
   function motivoNaoAlocado(c, opcoes) {
     if (c.desistente) return 'Desistente: não concorre mais (ausente do ato de nomeação).';
-    if (opcoes.jaAlocados && opcoes.jaAlocados.indexOf(c.pedido) >= 0) return 'Já convocado em convocação anterior deste cenário.';
-    return 'Não alcançou vaga nesta convocação. Classificação geral ' + (c.classGeral || '—') + 'º; modalidade/segmento sem vaga remanescente ou fora do número de vagas.';
+    if (opcoes.jaAlocados && opcoes.jaAlocados.indexOf(c.pedido) >= 0) return 'Já convocado nesta simulação.';
+    return 'Não alcançou vaga nesta turma. Classificação geral ' + (c.classGeral || '—') +
+      'º; modalidade sem vaga remanescente ou fora do número de convocações.';
   }
 
-  /**
-   * Aloca candidatos em um plano de vagas.
-   * Ordem: ampla primeiro (item 74), depois reservas na ordem configurada.
-   * Dentro de cada segmento: primeiro as vagas de mulheres (item 12), depois as gerais.
-   */
+  /** Aloca candidatos em um plano de vagas, usando sempre a classificação geral. */
   function alocar(candidatos, plano, opcoes) {
     opcoes = opcoes || {};
     var ja = {};
     (opcoes.jaAlocados || []).forEach(function (p) { ja[String(p)] = true; });
-    var sexo = opcoes.sexoPorPedido || {};
-    var criterio = opcoes.criterioClassificacao || 'oficial';
-    var excluirDesistentes = opcoes.excluirDesistentes !== false;
     var permitirRemanescente = opcoes.permitirRemanescente !== false;
 
-    var pool = ordenarCandidatos(candidatos, criterio).filter(function (c) {
-      if (ja[String(c.pedido)]) return false;
-      if (excluirDesistentes && c.desistente) return false;
-      return true;
+    var pool = ordenarCandidatos(candidatos).filter(function (c) {
+      return !ja[String(c.pedido)] && !(opcoes.excluirDesistentes !== false && c.desistente);
     });
 
     var alocados = [];
     var alocadosPorPedido = {};
-    var seq = 0;
+    var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
+    var porSub = { GERAL: 0, REMANESCENTE: 0 };
     var avisos = [];
+    var seq = 0;
 
     function alocarCandidato(c, seg, sub, indice, total) {
       seq++;
@@ -514,115 +467,56 @@
         vagaTexto: textoVaga(seg, indice, total),
         turma: null,
         turmaRotulo: null,
-        sexo: sexo[String(c.pedido)] === 'F' ? 'F' : (sexo[String(c.pedido)] === 'M' ? 'M' : null),
         ordemAlocacao: seq,
         justificativa: justificativaAlocacao(c, seg, sub, indice, total, plano)
       };
       alocados.push(a);
       alocadosPorPedido[String(c.pedido)] = a;
       ja[String(c.pedido)] = true;
+      porModalidade[seg]++;
+      porSub[sub]++;
       return a;
     }
 
-    function preencherSegmento(segPlan) {
-      var seg = segPlan.id;
-      var vagasMulheres = segPlan.vagasMulheres;
-      var vagasGerais = segPlan.vagasGerais;
-      var mulheresFeitas = 0;
-      var geraisFeitas = 0;
-
-      // 1) vagas de mulheres
-      for (var i = 0; i < pool.length && mulheresFeitas < vagasMulheres; i++) {
+    ORDEM_MODALIDADES.forEach(function (seg) {
+      var segPlan = (plano.segments || []).filter(function (s) { return s.id === seg; })[0];
+      if (!segPlan) return;
+      var total = Math.max(0, inteiro(segPlan.vagas, 0));
+      var feitas = 0;
+      for (var i = 0; i < pool.length && feitas < total; i++) {
         var c = pool[i];
-        if (ja[String(c.pedido)]) continue;
-        if (!candidatoElegivel(c, seg)) continue;
-        if (sexo[String(c.pedido)] !== 'F') continue;
-        mulheresFeitas++;
-        alocarCandidato(c, seg, 'MULHER', mulheresFeitas, vagasMulheres);
+        if (ja[String(c.pedido)] || !candidatoElegivel(c, seg)) continue;
+        feitas++;
+        alocarCandidato(c, seg, 'GERAL', feitas, total);
       }
-
-      // Vagas de mulheres não preenchidas revertem ao pool geral do segmento.
-      var sobraMulheres = vagasMulheres - mulheresFeitas;
-      if (sobraMulheres > 0 && vagasMulheres > 0) {
-        vagasGerais += sobraMulheres;
-        avisos.push('O segmento ' + MODALIDADES[seg].curto + ' não preencheu ' + sobraMulheres + ' vaga(s) de mulher; a(s) vaga(s) foi(ram) revertida(s) ao pool geral do próprio segmento.');
-      }
-
-      // 2) vagas gerais do segmento
-      for (var j = 0; j < pool.length && geraisFeitas < vagasGerais; j++) {
-        var c2 = pool[j];
-        if (ja[String(c2.pedido)]) continue;
-        if (!candidatoElegivel(c2, seg)) continue;
-        geraisFeitas++;
-        alocarCandidato(c2, seg, 'GERAL', geraisFeitas, vagasGerais);
-      }
-
-      segPlan.preenchidas = mulheresFeitas + geraisFeitas;
-      segPlan.mulheresPreenchidas = mulheresFeitas;
-      segPlan.vagasGeraisEfetivas = vagasGerais;
-      segPlan.vagasNaoPreenchidas = segPlan.vagas - segPlan.preenchidas;
-      return segPlan.preenchidas;
-    }
-
-    var ordem = ['AD'];
-    if (opcoes.prioridadeDupla === 'PCD') ordem.push('PCD', 'NEG');
-    else ordem.push('NEG', 'PCD');
-
-    ordem.forEach(function (segId) {
-      var segPlan = plano.segments.filter(function (s) { return s.id === segId; })[0];
-      if (segPlan) preencherSegmento(segPlan);
+      segPlan.preenchidas = feitas;
+      segPlan.vagasNaoPreenchidas = Math.max(0, total - feitas);
     });
 
-    // 3) vagas remanescentes (itens 71 e 76): completa a ampla com quem sobrou.
-    var remanescentes = 0;
+    // Itens 71 e 76: só revertem para a ampla dentro do limite de vagas da ampla.
     var faltam = plano.vagasTotais - alocados.length;
+    var remanescentes = 0;
     if (permitirRemanescente && faltam > 0) {
-      for (var k = 0; k < pool.length && remanescentes < faltam; k++) {
+      var limite = faltam;
+      for (var k = 0; k < pool.length && remanescentes < limite; k++) {
         var c3 = pool[k];
         if (ja[String(c3.pedido)]) continue;
         remanescentes++;
-        alocarCandidato(c3, 'AD', 'REMANESCENTE', remanescentes, faltam);
+        alocarCandidato(c3, 'AD', 'REMANESCENTE', remanescentes, limite);
       }
       if (remanescentes > 0) {
-        avisos.push(remanescentes + ' vaga(s) remanescente(s) de reserva revertida(s) para a ampla concorrência (Itens 71 e 76), observada a ordem de classificação geral.');
+        avisos.push(remanescentes + ' vaga(s) de reserva não ocupada(s) revertida(s) para a ampla (Itens 71 e 76), observada a classificação geral.');
       }
     }
 
     var naoAlocados = pool.filter(function (c) { return !ja[String(c.pedido)]; }).map(function (c) {
       return {
-        pedido: c.pedido,
-        nome: c.nome,
-        nota: c.nota,
-        ordem: c.ordem,
-        classGeral: c.classGeral,
-        segmento: c.segmento,
-        eNegro: !!c.eNegro,
-        ePcD: !!c.ePcD,
-        statusOficial: c.status,
-        sexo: sexo[String(c.pedido)] === 'F' ? 'F' : (sexo[String(c.pedido)] === 'M' ? 'M' : null),
+        pedido: c.pedido, nome: c.nome, nota: c.nota, ordem: c.ordem,
+        classGeral: c.classGeral, segmento: c.segmento,
+        eNegro: !!c.eNegro, ePcD: !!c.ePcD, statusOficial: c.status,
         motivo: motivoNaoAlocado(c, opcoes)
       };
     });
-
-    var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
-    var porSub = { MULHER: 0, GERAL: 0, REMANESCENTE: 0 };
-    var mulheres = 0;
-    alocados.forEach(function (a) {
-      porModalidade[a.modalidade] = (porModalidade[a.modalidade] || 0) + 1;
-      porSub[a.submodalidade] = (porSub[a.submodalidade] || 0) + 1;
-      if (a.sexo === 'F') mulheres++;
-    });
-
-    var marcacoesInvalidas = 0;
-    var pedidosCidade = {};
-    (candidatos || []).forEach(function (c) { pedidosCidade[String(c.pedido)] = true; });
-    Object.keys(sexo).forEach(function (p) { if (!pedidosCidade[String(p)]) marcacoesInvalidas++; });
-    if (marcacoesInvalidas > 0) {
-      avisos.push(marcacoesInvalidas + ' marcação(ões) de sexo não correspondem a candidatos desta cidade e foram ignoradas.');
-    }
-    if (plano.percentuais.mulheres > 0 && !pool.some(function (c) { return sexo[String(c.pedido)] === 'F'; })) {
-      avisos.push('Nenhuma candidata mulher foi marcada neste cenário. As vagas reservadas a mulheres não puderam ser preenchidas e reverteram ao pool do segmento. Os dados oficiais não informam sexo.');
-    }
 
     var desistentes = (candidatos || []).filter(function (c) { return c.desistente; }).map(function (c) {
       return {
@@ -644,154 +538,75 @@
         totalDesistentes: desistentes.length,
         porModalidade: porModalidade,
         porSubmodalidade: porSub,
-        mulheres: mulheres,
         remanescentes: remanescentes,
-        vagasNaoPreenchidas: plano.vagasTotais - alocados.length
+        vagasNaoPreenchidas: Math.max(0, plano.vagasTotais - alocados.length)
       },
       avisos: avisos
     };
   }
 
-  function calcularTamanhosTurmas(n, config) {
-    var q = Math.max(1, inteiro(config.quantidadeTurmas, 1));
-    var metodo = config.metodoTurmas || 'proporcional';
-    var avisos = [];
-    var tamanhos;
-    if (metodo === 'personalizada') {
-      var base = (config.tamanhosTurmas || []).slice(0, q);
-      while (base.length < q) base.push(0);
-      var soma = somaArray(base);
-      if (soma !== n) {
-        if (soma > 0) {
-          tamanhos = distribuirProporcional(n, base, 'maiorResto');
-          avisos.push('Os tamanhos personalizados somavam ' + soma + ' e foram ajustados para ' + n + ' convocados.');
-        } else {
-          tamanhos = distribuirProporcional(n, base.map(function () { return 1; }), 'maiorResto');
-          avisos.push('Tamanhos personalizados inválidos; a turma foi dividida igualmente.');
-        }
-      } else {
-        tamanhos = base;
-      }
-    } else if (metodo === 'igualitaria') {
-      tamanhos = distribuirProporcional(n, new Array(q).fill(1), 'baixo');
-    } else {
-      var pesos = config.pesosTurmas && config.pesosTurmas.length === q ? config.pesosTurmas : new Array(q).fill(1);
-      tamanhos = distribuirProporcional(n, pesos, 'maiorResto');
-    }
-    // garante exatamente n posições
-    var dif = n - somaArray(tamanhos);
-    var pos = 0;
-    while (dif > 0) { tamanhos[pos % tamanhos.length]++; dif--; pos++; }
-    while (dif < 0) {
-      var achou = false;
-      for (var i = tamanhos.length - 1; i >= 0; i--) {
-        if (tamanhos[i] > 0) { tamanhos[i]--; dif++; achou = true; break; }
-      }
-      if (!achou) break;
-    }
-    return { tamanhos: tamanhos, avisos: avisos };
-  }
-
   function resumoTurma(candidatos) {
-    var r = { total: candidatos.length, AD: 0, NEG: 0, PCD: 0, mulheres: 0, MULHER: 0, GERAL: 0, REMANESCENTE: 0 };
+    var r = { total: candidatos.length, AD: 0, NEG: 0, PCD: 0, GERAL: 0, REMANESCENTE: 0, OFICIAL: 0 };
     candidatos.forEach(function (c) {
       r[c.modalidade] = (r[c.modalidade] || 0) + 1;
       r[c.submodalidade] = (r[c.submodalidade] || 0) + 1;
-      if (c.sexo === 'F') r.mulheres++;
     });
     return r;
   }
 
-  /**
-   * Divide os convocados em turmas.
-   * - proporcional: tamanhos iguais (ou pesos) e composição equilibrada por modalidade.
-   * - igualitaria: tamanhos iguais, blocos sequenciais.
-   * - personalizada: tamanhos informados; equilibra se `equilibrarModalidades`.
-   */
-  function dividirTurmas(alocados, config) {
-    var n = (alocados || []).length;
+  /** Distribui os convocados nas turmas segundo as cotas por modalidade. */
+  function dividirTurmas(alocados, config, cotas, rotuloBase) {
     var cfg = normalizarConfig(config);
-    var calc = calcularTamanhosTurmas(n, cfg);
-    var tamanhos = calc.tamanhos;
-    var avisos = calc.avisos.slice();
-    var q = tamanhos.length;
+    var lista = alocados || [];
+    var fontes = cotas && cotas.length
+      ? cotas.map(function (c) { return { AD: inteiro(c.AD, 0), NEG: inteiro(c.NEG, 0), PCD: inteiro(c.PCD, 0) }; })
+      : distribuirTurmasPorModalidade({
+        AD: lista.filter(function (a) { return a.modalidade === 'AD'; }).length,
+        NEG: lista.filter(function (a) { return a.modalidade === 'NEG'; }).length,
+        PCD: lista.filter(function (a) { return a.modalidade === 'PCD'; }).length
+      }, cfg.quantidadeTurmas).turmas.map(function (t) { return t.vagas; });
 
-    var turmas = tamanhos.map(function (t, i) {
+    var q = fontes.length;
+    var turmas = fontes.map(function (vagas, i) {
       return {
         numero: i + 1,
-        rotulo: 'Turma ' + (i + 1),
-        tamanho: t,
+        rotulo: rotuloBase ? rotuloBase + ' ' + (i + 1) : 'Turma ' + (i + 1),
+        tamanho: 0,
+        vagas: copiar(vagas),
         candidatos: [],
-        resumo: { total: 0, AD: 0, NEG: 0, PCD: 0, mulheres: 0, MULHER: 0, GERAL: 0, REMANESCENTE: 0 }
+        resumo: { total: 0, AD: 0, NEG: 0, PCD: 0, GERAL: 0, REMANESCENTE: 0, OFICIAL: 0 }
       };
     });
 
-    var equilibrar = cfg.metodoTurmas === 'proporcional' || cfg.equilibrarModalidades === true;
-    if (equilibrar) {
-      // Agrupa por modalidade + natureza da vaga para espalhar cada grupo.
-      var grupos = {};
-      alocados.forEach(function (a) {
-        var key = a.modalidade + '|' + a.submodalidade;
-        (grupos[key] = grupos[key] || []).push(a);
-      });
-      var chaves = Object.keys(grupos).sort(function (a, b) {
-        return (grupos[b].length - grupos[a].length) || a.localeCompare(b);
-      });
-      var contagens = turmas.map(function () { return {}; });
-      chaves.forEach(function (key) {
-        grupos[key].forEach(function (a) {
-          var melhor = null;
-          var melhorScore = Infinity;
-          for (var i = 0; i < turmas.length; i++) {
-            if (turmas[i].candidatos.length >= turmas[i].tamanho) continue;
-            var usado = contagens[i][key] || 0;
-            var score = usado / Math.max(1, turmas[i].tamanho);
-            if (score < melhorScore - 1e-12 ||
-                (Math.abs(score - melhorScore) < 1e-12 && melhor && turmas[i].candidatos.length < melhor.candidatos.length)) {
-              melhor = turmas[i];
-              melhorScore = score;
-            }
-          }
-          if (!melhor) {
-            // fallback: qualquer turma com capacidade
-            for (var j = 0; j < turmas.length; j++) {
-              if (turmas[j].candidatos.length < turmas[j].tamanho) { melhor = turmas[j]; break; }
-            }
-          }
-          if (!melhor) return;
-          var idx = turmas.indexOf(melhor);
-          melhor.candidatos.push(a);
-          contagens[idx][key] = (contagens[idx][key] || 0) + 1;
-        });
-      });
-      // Se sobrou alguém por alguma inconsistência, completa as capacidades.
-      var restantes = alocados.filter(function (a) {
-        return !turmas.some(function (t) { return t.candidatos.indexOf(a) >= 0; });
-      });
-      restantes.forEach(function (a) {
-        for (var i = 0; i < turmas.length; i++) {
-          if (turmas[i].candidatos.length < turmas[i].tamanho) { turmas[i].candidatos.push(a); break; }
-        }
-      });
-    } else {
+    ORDEM_MODALIDADES.forEach(function (seg) {
+      var restantes = lista.filter(function (a) { return a.modalidade === seg; });
       var pos = 0;
       turmas.forEach(function (t) {
-        t.candidatos = alocados.slice(pos, pos + t.tamanho);
-        pos += t.tamanho;
+        var n = Math.max(0, inteiro(t.vagas[seg], 0));
+        for (var k = 0; k < n && pos < restantes.length; k++) {
+          var a = restantes[pos++];
+          a.turma = t.numero;
+          a.turmaRotulo = t.rotulo;
+          t.candidatos.push(a);
+        }
       });
-    }
+      if (pos < restantes.length) {
+        // Não deve acontecer: as cotas vêm da própria alocação.
+        turmas[q - 1].candidatos = turmas[q - 1].candidatos.concat(restantes.slice(pos));
+        restantes.slice(pos).forEach(function (a) { a.turma = q; a.turmaRotulo = turmas[q - 1].rotulo; });
+      }
+    });
 
-    // Ordena dentro da turma pela classificação geral e atualiza os campos do candidato.
+    var avisos = [];
     turmas.forEach(function (t) {
-      t.candidatos.sort(function (a, b) { return (a.classGeral - b.classGeral) || (a.ordem - b.ordem); });
-      t.candidatos.forEach(function (a) {
-        a.turma = t.numero;
-        a.turmaRotulo = t.rotulo;
+      t.candidatos.sort(function (a, b) {
+        return (numero(a.classGeral, 0) - numero(b.classGeral, 0)) || (numero(a.ordem, 0) - numero(b.ordem, 0));
       });
+      t.candidatos.forEach(function (a, i) { a.vagaTurmaTexto = textoVaga(a.modalidade, i + 1, t.candidatos.length); });
+      t.tamanho = t.candidatos.length;
       t.resumo = resumoTurma(t.candidatos);
     });
 
-    // Validação de integridade: ninguém duplicado, ninguém perdido.
     var vistos = {};
     var duplicados = 0;
     turmas.forEach(function (t) {
@@ -800,58 +615,75 @@
         vistos[String(a.pedido)] = true;
       });
     });
-    if (duplicados > 0) avisos.push('ATENÇÃO: foram detectadas ' + duplicados + ' duplicidades na divisão de turmas.');
-    if (Object.keys(vistos).length !== n) avisos.push('ATENÇÃO: a soma dos candidatos nas turmas difere do total de convocados.');
-    if (q > n) avisos.push('Há mais turmas (' + q + ') do que convocados (' + n + '); algumas turmas ficarão vazias.');
+    if (duplicados > 0) avisos.push('ATENÇÃO: ' + duplicados + ' duplicidade(s) detectada(s) na divisão de turmas.');
+    if (Object.keys(vistos).length !== lista.length) avisos.push('ATENÇÃO: a soma dos candidatos nas turmas difere do total de convocados.');
+    if (q > lista.length && lista.length > 0) avisos.push('Há mais turmas (' + q + ') do que convocados (' + lista.length + '); algumas turmas ficarão vazias.');
 
-    return { turmas: turmas, tamanhos: tamanhos, metodo: cfg.metodoTurmas, equilibrado: equilibrar, avisos: avisos };
+    return { turmas: turmas, cotas: fontes, avisos: avisos };
   }
 
   /**
-   * Executa uma convocação completa (plano + alocação + turmas).
-   * `estado`: { jaAlocados, sexoPorPedido, ... }.
+   * Executa uma turma/convocação. `estado` pode trazer `plano` e `cotas`
+   * já calculados por gerarSimulacao, além dos pedidos já convocados.
    */
   function executarConvocacao(candidatos, config, estado) {
     estado = estado || {};
-    var validacao = validarConfig(config);
+    var cfg = normalizarConfig(config);
+    var validacao = validarConfig(cfg);
     if (!validacao.ok) {
       var err = new Error(validacao.erros.join(' '));
       err.erros = validacao.erros;
       throw err;
     }
-    var cfg = validacao.config;
-    var plano = calcularPlanoVagas(cfg);
+
+    var plano;
+    if (estado.plano) {
+      plano = copiar(estado.plano);
+    } else {
+      var base = calcularVagasPorModalidade(cfg, { vagasDisponiveis: estado.vagasDisponiveis });
+      plano = {
+        vagasTotais: base.total,
+        percentuais: base.percentuais,
+        segments: ORDEM_MODALIDADES.map(function (id) {
+          var m = MODALIDADES[id];
+          return {
+            id: id, nome: m.nome, curto: m.curto, cor: m.cor,
+            percentual: id === 'AD' ? base.percentuais.ampla : id === 'NEG' ? base.percentuais.negros : base.percentuais.pcd,
+            vagas: base[id], preenchidas: 0, vagasNaoPreenchidas: 0
+          };
+        }),
+        origemSegmentos: 'ampla informada + percentuais',
+        avisos: base.avisos.slice()
+      };
+    }
+
     var alocacao = alocar(candidatos, plano, {
       jaAlocados: estado.jaAlocados || [],
-      sexoPorPedido: estado.sexoPorPedido || {},
-      prioridadeDupla: cfg.prioridadeDupla,
-      criterioClassificacao: cfg.criterioClassificacao,
-      excluirDesistentes: cfg.excluirDesistentes,
+      excluirDesistentes: true,
       permitirRemanescente: estado.permitirRemanescente !== false
     });
-    var divisao = dividirTurmas(alocacao.alocados, cfg);
-
-    var avisos = plano.avisos.concat(alocacao.avisos, divisao.avisos);
+    var divisao = dividirTurmas(alocacao.alocados, cfg, estado.cotas, estado.rotuloBase);
+    var avisos = (plano.avisos || []).concat(alocacao.avisos, divisao.avisos);
     var porTurma = {};
     divisao.turmas.forEach(function (t) { porTurma[t.numero] = t.resumo; });
 
     return {
       versao: VERSAO,
+      tipo: 'SIMULADA',
+      rotulo: estado.rotulo || null,
       config: cfg,
       plano: plano,
+      cotas: divisao.cotas,
       alocados: alocacao.alocados,
       naoAlocados: alocacao.naoAlocados,
       desistentes: alocacao.desistentes,
       turmas: divisao.turmas,
       resumo: Object.assign({}, alocacao.resumo, {
         porTurma: porTurma,
-        reservaMulheresTotal: plano.reservaMulheresTotal,
         porSegmento: plano.segments.map(function (s) {
           return {
-            id: s.id, nome: s.nome, vagas: s.vagas, mulheres: s.vagasMulheres,
-            gerais: s.vagasGerais, geraisEfetivas: s.vagasGeraisEfetivas != null ? s.vagasGeraisEfetivas : s.vagasGerais,
-            preenchidas: s.preenchidas, mulheresPreenchidas: s.mulheresPreenchidas,
-            naoPreenchidas: s.vagasNaoPreenchidas
+            id: s.id, nome: s.nome, vagas: s.vagas,
+            preenchidas: s.preenchidas, naoPreenchidas: s.vagasNaoPreenchidas
           };
         })
       }),
@@ -860,13 +692,11 @@
   }
 
   /**
-   * Convocação 1 do MODO A: preserva a T1 oficial, sem realocar ninguém.
-   * `opcoes.planoOficial` = { AD, NEG, PCD, total }.
+   * Convocação 1 do Modo A: cópia fiel da T1 oficial, sem recálculo.
    */
   function criarConvocacaoT1(candidatos, opcoes) {
     opcoes = opcoes || {};
     var planoOficial = opcoes.planoOficial || { AD: 0, NEG: 0, PCD: 0, total: 0 };
-    var sexo = opcoes.sexoPorPedido || {};
     var t1 = (candidatos || []).filter(function (c) { return !!c.t1Oficial; })
       .sort(function (a, b) { return a.t1Oficial.ordem - b.t1Oficial.ordem; });
 
@@ -902,18 +732,13 @@
         vagaTexto: textoVaga(seg, indice, total),
         turma: 1,
         turmaRotulo: 'T1 oficial',
-        sexo: sexo[String(c.pedido)] === 'F' ? 'F' : (sexo[String(c.pedido)] === 'M' ? 'M' : null),
         ordemAlocacao: i + 1,
         justificativa: just
       };
     });
 
     var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
-    var mulheres = 0;
-    alocados.forEach(function (a) {
-      porModalidade[a.modalidade]++;
-      if (a.sexo === 'F') mulheres++;
-    });
+    alocados.forEach(function (a) { porModalidade[a.modalidade]++; });
 
     var segments = ORDEM_MODALIDADES.map(function (id) {
       var m = MODALIDADES[id];
@@ -923,11 +748,8 @@
         id: id, nome: m.nome, curto: m.curto, cor: m.cor,
         percentual: planoOficial.total ? (total / planoOficial.total * 100) : 0,
         vagas: total,
-        vagasMulheres: 0,
-        vagasGerais: total,
         preenchidas: usadas,
-        mulheresPreenchidas: 0,
-        vagasNaoPreenchidas: total - usadas
+        vagasNaoPreenchidas: Math.max(0, total - usadas)
       };
     });
 
@@ -935,36 +757,28 @@
       numero: 1,
       rotulo: 'T1 oficial',
       tamanho: alocados.length,
-      candidatos: alocados.slice().sort(function (a, b) { return (a.classGeral - b.classGeral) || (a.ordem - b.ordem); }),
+      candidatos: alocados.slice().sort(function (a, b) {
+        return (numero(a.classGeral, 0) - numero(b.classGeral, 0)) || (numero(a.ordem, 0) - numero(b.ordem, 0));
+      }),
       resumo: resumoTurma(alocados)
     };
+
+    var avisos = [
+      'T1 oficial preservada integralmente; nenhum candidato foi recalculado ou realocado.',
+      'A modalidade efetiva de cada nome é a indicada na coluna "VAGA (modalidade)" da T1 oficial, não o bloco de publicação.'
+    ];
 
     return {
       versao: VERSAO,
       tipo: 'T1_OFICIAL',
-      config: {
-        cidade: opcoes.cidade || null,
-        modo: 'T1',
-        vagasTotais: planoOficial.total || alocados.length,
-        quantidadeTurmas: 1,
-        metodoTurmas: 'personalizada',
-        tamanhosTurmas: [alocados.length]
-      },
+      rotulo: 'T1 oficial',
+      config: normalizarConfig({ cidade: opcoes.cidade || null, modo: 'A', quantidadeTurmas: 1, quantidadeAmpla: alocados.length }),
       plano: {
         vagasTotais: planoOficial.total || alocados.length,
-        percentuais: {
-          ampla: planoOficial.total ? planoOficial.AD / planoOficial.total * 100 : 0,
-          negros: planoOficial.total ? planoOficial.NEG / planoOficial.total * 100 : 0,
-          pcd: planoOficial.total ? planoOficial.PCD / planoOficial.total * 100 : 0,
-          mulheres: 25
-        },
+        percentuais: { ampla: 75, negros: 20, pcd: 5 },
         segments: segments,
-        reservaMulheresTotal: 0,
         origemSegmentos: 'oficial',
-        avisos: [
-          'T1 oficial preservada integralmente. A composição por sexo não consta dos dados oficiais; a reserva de mulheres não é reavaliada nesta convocação.',
-          'A modalidade efetiva de cada nome é a indicada na coluna "VAGA (modalidade)" da T1 oficial, não o bloco de publicação.'
-        ]
+        avisos: avisos.slice()
       },
       alocados: alocados,
       naoAlocados: [],
@@ -980,19 +794,93 @@
         totalDesistentes: (candidatos || []).filter(function (c) { return c.desistente; }).length,
         porModalidade: porModalidade,
         porSubmodalidade: { OFICIAL: alocados.length },
-        mulheres: mulheres,
         remanescentes: 0,
         vagasNaoPreenchidas: 0,
-        reservaMulheresTotal: 0,
         porSegmento: segments.map(function (s) {
-          return { id: s.id, nome: s.nome, vagas: s.vagas, mulheres: 0, gerais: s.vagas, preenchidas: s.preenchidas, mulheresPreenchidas: 0, naoPreenchidas: s.vagasNaoPreenchidas };
+          return { id: s.id, nome: s.nome, vagas: s.vagas, preenchidas: s.preenchidas, naoPreenchidas: s.vagasNaoPreenchidas };
         }),
         porTurma: { 1: turma.resumo }
       },
-      avisos: [
-        'T1 oficial preservada integralmente. A composição por sexo não consta dos dados oficiais; a reserva de mulheres não é reavaliada nesta convocação.',
-        'A modalidade efetiva de cada nome é a indicada na coluna "VAGA (modalidade)" da T1 oficial, não o bloco de publicação.'
-      ]
+      avisos: avisos
+    };
+  }
+
+  /**
+   * Gera todas as turmas simuladas de uma vez.
+   * Modo A: T1 oficial + T2... (as turmas configuradas são adicionais à T1).
+   * Modo B: T1, T2... simuladas desde a primeira convocação.
+   */
+  function gerarSimulacao(candidatos, config, opcoes) {
+    opcoes = opcoes || {};
+    var cfg = normalizarConfig(config);
+    var t1 = opcoes.t1 || null;
+    var ja = [];
+    if (t1) (t1.alocados || []).forEach(function (a) { ja.push(a.pedido); });
+    (opcoes.jaAlocados || []).forEach(function (p) { ja.push(p); });
+
+    var disponiveis;
+    if (opcoes.vagasDisponiveis) disponiveis = opcoes.vagasDisponiveis;
+    else if (t1) disponiveis = vagasRestantes(opcoes.vagasOficiais || {}, [t1]);
+    else disponiveis = opcoes.vagasOficiais || {};
+
+    var base;
+    var divisao;
+    if (cfg.modo === 'A') {
+      base = calcularPlanoPorSaldo(cfg, { vagasDisponiveis: disponiveis });
+      divisao = distribuirTurmasPorSaldo(
+        { AD: base.AD, NEG: base.NEG, PCD: base.PCD }, cfg.quantidadeTurmas, base.percentuais
+      );
+    } else {
+      base = calcularVagasPorModalidade(cfg, { vagasDisponiveis: disponiveis });
+      divisao = distribuirTurmasPorModalidade(
+        { AD: base.AD, NEG: base.NEG, PCD: base.PCD }, cfg.quantidadeTurmas
+      );
+    }
+    var primeiro = cfg.modo === 'A' ? 2 : 1;
+    var convocacoes = [];
+
+    divisao.turmas.forEach(function (t, i) {
+      var rotulo = 'T' + (primeiro + i);
+      var plano = {
+        vagasTotais: t.total,
+        percentuais: base.percentuais,
+        segments: ORDEM_MODALIDADES.map(function (id) {
+          var m = MODALIDADES[id];
+          return {
+            id: id, nome: m.nome, curto: m.curto, cor: m.cor,
+            percentual: id === 'AD' ? base.percentuais.ampla : id === 'NEG' ? base.percentuais.negros : base.percentuais.pcd,
+            vagas: t.vagas[id], preenchidas: 0, vagasNaoPreenchidas: 0
+          };
+        }),
+        origemSegmentos: cfg.modo === 'A'
+          ? 'saldo real por modalidade + percentuais nas turmas intermediárias'
+          : 'ampla informada + percentuais',
+        avisos: []
+      };
+      var r = executarConvocacao(candidatos, cfg, {
+        jaAlocados: ja.slice(),
+        plano: plano,
+        cotas: [t.vagas],
+        rotuloBase: rotulo,
+        rotulo: rotulo
+      });
+      r.nome = rotulo;
+      r.rotulo = rotulo;
+      r.alocados.forEach(function (a) { a.turmaRotulo = rotulo; a.turma = 1; });
+      if (i === 0) r.avisos = base.avisos.concat(divisao.avisos, r.avisos);
+      convocacoes.push(r);
+      r.alocados.forEach(function (a) { ja.push(a.pedido); });
+    });
+
+    return {
+      versao: VERSAO,
+      modo: cfg.modo,
+      config: cfg,
+      primeiroRotulo: primeiro,
+      convocacoes: convocacoes,
+      planoBase: base,
+      cotas: divisao.turmas.map(function (t) { return t.vagas; }),
+      avisos: base.avisos.concat(divisao.avisos)
     };
   }
 
@@ -1014,7 +902,6 @@
   function resumoCenario(cenario) {
     var mapa = agregarAlocados(cenario);
     var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
-    var mulheres = 0;
     var totalVagas = 0;
     (cenario.convocacoes || []).forEach(function (c) {
       if (c.tipo === 'T1_OFICIAL') totalVagas += (c.alocados || []).length;
@@ -1023,7 +910,6 @@
     Object.keys(mapa).forEach(function (k) {
       var a = mapa[k];
       porModalidade[a.modalidade] = (porModalidade[a.modalidade] || 0) + 1;
-      if (a.sexo === 'F') mulheres++;
     });
     var totalCandidatos = cenario.totalCandidatos || 0;
     var totalDesistentes = cenario.totalDesistentes || 0;
@@ -1036,7 +922,6 @@
       totalVagas: totalVagas,
       totalConvocados: totalConvocados,
       porModalidade: porModalidade,
-      mulheres: mulheres,
       totalCandidatos: totalCandidatos,
       totalDesistentes: totalDesistentes,
       cadastroReserva: Math.max(0, totalCandidatos - totalDesistentes - totalConvocados),
@@ -1044,9 +929,72 @@
     };
   }
 
-  /**
-   * Compara 2+ cenários. O primeiro é a referência; os demais são comparados a ele.
-   */
+  /** Controle acumulado por modalidade, atualizado a cada turma. */
+  function controleAcumulado(opcoes) {
+    opcoes = opcoes || {};
+    var previsto = {
+      AD: inteiro(opcoes.vagasOficiais && opcoes.vagasOficiais.AD, 0),
+      NEG: inteiro(opcoes.vagasOficiais && opcoes.vagasOficiais.NEG, 0),
+      PCD: inteiro(opcoes.vagasOficiais && opcoes.vagasOficiais.PCD, 0)
+    };
+    var t1 = { AD: 0, NEG: 0, PCD: 0 };
+    var simuladas = { AD: 0, NEG: 0, PCD: 0 };
+    var ja = {};
+    (opcoes.convocacoes || []).forEach(function (conv) {
+      var destino = conv.tipo === 'T1_OFICIAL' ? t1 : simuladas;
+      (conv.alocados || []).forEach(function (a) {
+        if (destino[a.modalidade] != null) destino[a.modalidade]++;
+        ja[String(a.pedido)] = true;
+      });
+    });
+    var disponiveis = { AD: 0, NEG: 0, PCD: 0 };
+    (opcoes.candidatos || []).forEach(function (c) {
+      if (ja[String(c.pedido)] || c.desistente) return;
+      disponiveis.AD++;
+      if (c.eNegro) disponiveis.NEG++;
+      if (c.ePcD) disponiveis.PCD++;
+    });
+    var porModalidade = ORDEM_MODALIDADES.map(function (id) {
+      var m = MODALIDADES[id];
+      return {
+        id: id, nome: m.nome, curto: m.curto,
+        previsto: previsto[id],
+        t1: t1[id],
+        simuladas: simuladas[id],
+        saldo: Math.max(0, previsto[id] - t1[id] - simuladas[id]),
+        disponiveis: disponiveis[id]
+      };
+    });
+
+    var acum = { AD: 0, NEG: 0, PCD: 0 };
+    var porTurma = [];
+    (opcoes.convocacoes || []).forEach(function (conv) {
+      if (conv.tipo === 'T1_OFICIAL') return;
+      (conv.alocados || []).forEach(function (a) {
+        if (acum[a.modalidade] != null) acum[a.modalidade]++;
+      });
+      porTurma.push({
+        rotulo: conv.rotulo || conv.nome || ('Convocação ' + conv.numero),
+        AD: acum.AD, NEG: acum.NEG, PCD: acum.PCD,
+        total: acum.AD + acum.NEG + acum.PCD
+      });
+    });
+
+    return {
+      porModalidade: porModalidade,
+      porTurma: porTurma,
+      totais: {
+        previsto: previsto.AD + previsto.NEG + previsto.PCD,
+        t1: t1.AD + t1.NEG + t1.PCD,
+        simuladas: simuladas.AD + simuladas.NEG + simuladas.PCD,
+        saldo: ORDEM_MODALIDADES.reduce(function (a, id) {
+          return a + Math.max(0, previsto[id] - t1[id] - simuladas[id]);
+        }, 0)
+      }
+    };
+  }
+
+  /** Compara 2+ cenários. O primeiro é a referência. */
   function compararCenarios(cenarios) {
     cenarios = cenarios || [];
     var resumos = cenarios.map(resumoCenario);
@@ -1097,8 +1045,7 @@
             cadastroReserva: resumos[i].cadastroReserva - resumos[0].cadastroReserva,
             AD: resumos[i].porModalidade.AD - resumos[0].porModalidade.AD,
             NEG: resumos[i].porModalidade.NEG - resumos[0].porModalidade.NEG,
-            PCD: resumos[i].porModalidade.PCD - resumos[0].porModalidade.PCD,
-            mulheres: resumos[i].mulheres - resumos[0].mulheres
+            PCD: resumos[i].porModalidade.PCD - resumos[0].porModalidade.PCD
           }
         });
       }
@@ -1120,10 +1067,6 @@
       Math.random().toString(36).slice(2, 8);
   }
 
-  /**
-   * Cria a estrutura de um cenário persistível.
-   * `opcoes` = { id, nome, cidade, modo, config, marcacoesSexo, totalCandidatos, totalDesistentes }
-   */
   function novoCenario(opcoes) {
     opcoes = opcoes || {};
     var agora = new Date().toISOString();
@@ -1136,18 +1079,12 @@
       criadoEm: opcoes.criadoEm || agora,
       atualizadoEm: agora,
       config: normalizarConfig(opcoes.config || {}),
-      marcacoesSexo: opcoes.marcacoesSexo ? copiar(opcoes.marcacoesSexo) : {},
       totalCandidatos: inteiro(opcoes.totalCandidatos, 0),
       totalDesistentes: inteiro(opcoes.totalDesistentes, 0),
       convocacoes: []
     };
   }
 
-  /**
-   * Guarda uma convocação no cenário em formato compacto.
-   * As listas de não convocados e os vínculos turma->candidatos são reconstruídos
-   * na leitura, para reduzir o tamanho no localStorage.
-   */
   function adicionarConvocacao(cenario, resultado, meta) {
     if (!cenario || !resultado) throw new Error('Cenário ou resultado inválido.');
     cenario.convocacoes = cenario.convocacoes || [];
@@ -1155,11 +1092,13 @@
     var numero = meta.numero || (cenario.convocacoes.length + 1);
     var conv = {
       numero: numero,
-      nome: meta.nome || (resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial' : 'Convocação ' + numero),
+      nome: meta.nome || resultado.nome || (resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial' : 'Convocação ' + numero),
+      rotulo: resultado.rotulo || (resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial' : ('T' + numero)),
       tipo: resultado.tipo || 'SIMULADA',
       criadoEm: meta.criadoEm || new Date().toISOString(),
       config: copiar(resultado.config || {}),
       plano: copiar(resultado.plano || {}),
+      cotas: copiar(resultado.cotas || []),
       resumo: copiar(resultado.resumo || {}),
       alocados: copiar(resultado.alocados || []),
       turmas: (resultado.turmas || []).map(function (t) {
@@ -1167,6 +1106,7 @@
           numero: t.numero,
           rotulo: t.rotulo,
           tamanho: t.tamanho,
+          vagas: copiar(t.vagas || {}),
           resumo: copiar(t.resumo || {})
         };
       }),
@@ -1208,7 +1148,6 @@
     var obj = typeof json === 'string' ? JSON.parse(json) : json;
     if (!obj || !obj.id) throw new Error('Cenário inválido.');
     obj.convocacoes = obj.convocacoes || [];
-    obj.marcacoesSexo = obj.marcacoesSexo || {};
     obj.config = normalizarConfig(obj.config || {});
     return reidratarCenario(obj);
   }
@@ -1222,11 +1161,7 @@
     return reidratarCenario(clone);
   }
 
-  /**
-   * Vagas oficiais ainda não ofertadas, por segmento.
-   * A T1 oficial consome as vagas efetivamente publicadas (coluna VAGA);
-   * as demais convocações consomem as vagas do próprio plano.
-   */
+  /** Vagas oficiais ainda não ofertadas, por modalidade. */
   function vagasRestantes(vagasOficiais, convocacoes) {
     var usadas = { AD: 0, NEG: 0, PCD: 0 };
     (convocacoes || []).forEach(function (conv) {
@@ -1242,9 +1177,9 @@
       }
     });
     var res = {
-      AD: Math.max(0, (vagasOficiais.AD || 0) - usadas.AD),
-      NEG: Math.max(0, (vagasOficiais.NEG || 0) - usadas.NEG),
-      PCD: Math.max(0, (vagasOficiais.PCD || 0) - usadas.PCD)
+      AD: Math.max(0, (vagasOficiais && vagasOficiais.AD || 0) - usadas.AD),
+      NEG: Math.max(0, (vagasOficiais && vagasOficiais.NEG || 0) - usadas.NEG),
+      PCD: Math.max(0, (vagasOficiais && vagasOficiais.PCD || 0) - usadas.PCD)
     };
     res.total = res.AD + res.NEG + res.PCD;
     return res;
@@ -1254,28 +1189,30 @@
     VERSAO: VERSAO,
     MODALIDADES: MODALIDADES,
     ORDEM_MODALIDADES: ORDEM_MODALIDADES,
-    ARREDONDAMENTOS: ARREDONDAMENTOS,
-    BASES_MULHERES: BASES_MULHERES,
-    CRITERIOS: CRITERIOS,
-    METODOS_TURMAS: METODOS_TURMAS,
     numero: numero,
     inteiro: inteiro,
     distribuirProporcional: distribuirProporcional,
     distribuirSegmentos: distribuirSegmentos,
-    distribuirComCap: distribuirComCap,
     validarPercentuais: validarPercentuais,
     normalizarConfig: normalizarConfig,
     validarConfig: validarConfig,
-    calcularPlanoVagas: calcularPlanoVagas,
+    calcularVagasPorModalidade: calcularVagasPorModalidade,
+    calcularPlanoPorSaldo: calcularPlanoPorSaldo,
+    distribuirTurmasPorModalidade: distribuirTurmasPorModalidade,
+    distribuirTurmasPorSaldo: distribuirTurmasPorSaldo,
     ordenarCandidatos: ordenarCandidatos,
+    candidatoElegivel: candidatoElegivel,
     alocar: alocar,
     dividirTurmas: dividirTurmas,
     executarConvocacao: executarConvocacao,
     criarConvocacaoT1: criarConvocacaoT1,
+    gerarSimulacao: gerarSimulacao,
     agregarAlocados: agregarAlocados,
     resumoCenario: resumoCenario,
+    controleAcumulado: controleAcumulado,
     compararCenarios: compararCenarios,
     hashString: hashString,
+    novoId: novoId,
     novoCenario: novoCenario,
     adicionarConvocacao: adicionarConvocacao,
     reidratarConvocacao: reidratarConvocacao,

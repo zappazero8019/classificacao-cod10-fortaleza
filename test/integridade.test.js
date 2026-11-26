@@ -9,39 +9,55 @@ const E = require('../simulacao/engine.js');
 
 const HTML = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const DADOS = D.extrair(HTML);
+const PADRAO = { ampla: 75, negros: 20, pcd: 5 };
 
 function configOficial(d, extras) {
-  return Object.assign({
+  const base = E.normalizarConfig({
     cidade: d.id,
     modo: 'B',
-    vagasTotais: d.totalVagas,
-    percentuais: { ampla: 75, negros: 20, pcd: 5, mulheres: 0 },
-    arredondamento: 'comercial',
-    quantidadeTurmas: 4,
-    metodoTurmas: 'proporcional',
-    excluirDesistentes: true
-  }, extras || {});
+    quantidadeTurmas: 1,
+    quantidadeAmpla: d.vagas.AD,
+    percentuais: PADRAO
+  });
+  return Object.assign({}, base, extras || {});
+}
+
+function totalAlocados(simulacao) {
+  return simulacao.convocacoes.reduce(function (soma, conv) {
+    return soma + conv.alocados.length;
+  }, 0);
+}
+
+function contarModalidades(simulacao) {
+  const mapa = E.agregarAlocados(simulacao);
+  const por = { AD: 0, NEG: 0, PCD: 0 };
+  Object.keys(mapa).forEach(function (pedido) { por[mapa[pedido].modalidade]++; });
+  return por;
+}
+
+function pedidos(simulacao) {
+  return Object.keys(E.agregarAlocados(simulacao));
 }
 
 test('modo B com a configuração oficial reproduz exatamente as vagas por modalidade', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];
-    const r = E.executarConvocacao(d.candidatos, configOficial(d), {});
-    assert.deepEqual(r.resumo.porModalidade, d.vagas, id);
-    assert.equal(r.alocados.length, d.totalVagas, id);
-    assert.equal(r.resumo.vagasNaoPreenchidas, 0, id);
+    const sim = E.gerarSimulacao(d.candidatos, configOficial(d), { vagasOficiais: d.vagas });
+    assert.deepEqual(contarModalidades(sim), d.vagas, id);
+    assert.equal(totalAlocados(sim), d.totalVagas, id);
+    assert.equal(new Set(pedidos(sim)).size, pedidos(sim).length, id);
   });
 });
 
 test('modo B contém toda a T1+T2 oficial e só acrescenta as vagas dos desistentes', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];
-    const r = E.executarConvocacao(d.candidatos, configOficial(d), {});
+    const sim = E.gerarSimulacao(d.candidatos, configOficial(d), { vagasOficiais: d.vagas });
     const oficial = new Set(d.t1.map(function (x) { return x.pedido; }));
     d.candidatos.filter(function (c) { return c.t2Publicado; }).forEach(function (c) {
       oficial.add(c.pedido);
     });
-    const simulado = new Set(r.alocados.map(function (a) { return a.pedido; }));
+    const simulado = new Set(pedidos(sim));
     oficial.forEach(function (pedido) {
       assert.equal(simulado.has(pedido), true, id + ' faltou ' + pedido);
     });
@@ -53,7 +69,7 @@ test('modo B contém toda a T1+T2 oficial e só acrescenta as vagas dos desisten
   });
 });
 
-test('modo A preserva a T1 oficial e usa as vagas efetivas restantes', function () {
+test('modo A preserva a T1 oficial como turma separada e não duplica candidatos', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];
     const t1 = E.criarConvocacaoT1(d.candidatos, {
@@ -69,18 +85,127 @@ test('modo A preserva a T1 oficial e usa as vagas efetivas restantes', function 
     assert.equal(rest.PCD, d.vagas.PCD - d.integridade.t1PorVagaEfetiva.PCD, id);
     assert.equal(rest.total, d.totalVagas - d.t1.length, id);
 
-    const r2 = E.executarConvocacao(d.candidatos, configOficial(d, {
+    const snapshot = t1.alocados.map(function (a) {
+      return [a.pedido, a.modalidade, a.classGeral, a.justificativa];
+    });
+    const sim = E.gerarSimulacao(d.candidatos, configOficial(d, {
       modo: 'A',
-      vagasTotais: rest.total,
-      vagasPorSegmento: { AD: rest.AD, NEG: rest.NEG, PCD: rest.PCD },
-      quantidadeTurmas: 2
-    }), { jaAlocados: t1.alocados.map(function (a) { return a.pedido; }) });
-    assert.equal(r2.alocados.length, rest.total, id);
-    assert.deepEqual(r2.resumo.porModalidade, { AD: rest.AD, NEG: rest.NEG, PCD: rest.PCD }, id);
-    assert.equal(r2.alocados.filter(function (a) {
-      return t1.alocados.some(function (b) { return b.pedido === a.pedido; });
-    }).length, 0, id);
-    assert.equal(t1.alocados.length + r2.alocados.length, d.totalVagas, id);
+      quantidadeAmpla: rest.AD,
+      quantidadeTurmas: 3
+    }), { t1: t1, vagasOficiais: d.vagas });
+
+    assert.deepEqual(t1.alocados.map(function (a) {
+      return [a.pedido, a.modalidade, a.classGeral, a.justificativa];
+    }), snapshot, id);
+    assert.deepEqual(sim.convocacoes.map(function (c) { return c.rotulo; }), ['T2', 'T3', 'T4'], id);
+    assert.equal(pedidos(sim).length, totalAlocados(sim), id);
+
+    const ja = t1.alocados.map(function (a) { return a.pedido; });
+    pedidos(sim).forEach(function (p) {
+      assert.equal(ja.indexOf(p), -1, id + ' duplicou ' + p);
+    });
+    assert.equal(totalAlocados(sim), rest.total, id);
+    assert.deepEqual([sim.planoBase.AD, sim.planoBase.NEG, sim.planoBase.PCD], [rest.AD, rest.NEG, rest.PCD], id);
+    assert.equal(sim.planoBase.total, rest.total, id);
+
+    const cenario = E.novoCenario({
+      nome: 'A-' + id, cidade: id, modo: 'A',
+      totalCandidatos: d.totalCandidatos,
+      totalDesistentes: d.desistentes.length
+    });
+    E.adicionarConvocacao(cenario, t1, { nome: 'T1 oficial' });
+    sim.convocacoes.forEach(function (conv) { E.adicionarConvocacao(cenario, conv); });
+    const acum = E.controleAcumulado({
+      vagasOficiais: d.vagas, candidatos: d.candidatos, convocacoes: cenario.convocacoes
+    });
+    assert.equal(acum.totais.t1, d.t1.length, id);
+    assert.equal(acum.totais.simuladas, totalAlocados(sim), id);
+    assert.equal(acum.porModalidade.find(function (m) { return m.id === 'AD'; }).t1,
+      d.integridade.t1PorVagaEfetiva.AD, id);
+    acum.porModalidade.forEach(function (m) {
+      assert.equal(m.saldo, Math.max(0, m.previsto - m.t1 - m.simuladas), id);
+    });
+  });
+});
+
+test('modo A com duas turmas adicionais: T2 114/30/8 e T3 85/57/11, total 680', function () {
+  const d = DADOS.fortaleza;
+  const t1 = E.criarConvocacaoT1(d.candidatos, { cidade: d.id, planoOficial: d.vagas });
+  const rest = E.vagasRestantes(d.vagas, [t1]);
+  assert.deepEqual([rest.AD, rest.NEG, rest.PCD, rest.total], [199, 87, 19, 305]);
+  const snapshot = t1.alocados.map(function (a) {
+    return [a.pedido, a.modalidade, a.classGeral, a.justificativa];
+  });
+
+  const sim = E.gerarSimulacao(d.candidatos, configOficial(d, {
+    modo: 'A', quantidadeAmpla: rest.AD, quantidadeTurmas: 2
+  }), { t1: t1, vagasOficiais: d.vagas });
+
+  assert.deepEqual(sim.convocacoes.map(function (c) { return c.rotulo; }), ['T2', 'T3']);
+  assert.deepEqual([sim.planoBase.AD, sim.planoBase.NEG, sim.planoBase.PCD, sim.planoBase.total], [199, 87, 19, 305]);
+  assert.deepEqual(sim.convocacoes[0].resumo.porModalidade, { AD: 114, NEG: 30, PCD: 8 });
+  assert.deepEqual(sim.convocacoes[1].resumo.porModalidade, { AD: 85, NEG: 57, PCD: 11 });
+  assert.equal(sim.convocacoes[0].alocados.length, 152);
+  assert.equal(sim.convocacoes[1].alocados.length, 153);
+  assert.equal(totalAlocados(sim), rest.total);
+  assert.equal(totalAlocados(sim) + t1.alocados.length, d.totalVagas);
+
+  assert.deepEqual(t1.alocados.map(function (a) {
+    return [a.pedido, a.modalidade, a.classGeral, a.justificativa];
+  }), snapshot);
+  const ja = new Set(t1.alocados.map(function (a) { return a.pedido; }));
+  const todos = pedidos(sim);
+  assert.equal(new Set(todos).size, todos.length);
+  todos.forEach(function (p) { assert.equal(ja.has(p), false, 'duplicou ' + p); });
+
+  const cenario = E.novoCenario({
+    nome: 'A-fortaleza-2', cidade: d.id, modo: 'A',
+    totalCandidatos: d.totalCandidatos, totalDesistentes: d.desistentes.length
+  });
+  E.adicionarConvocacao(cenario, t1, { nome: 'T1 oficial' });
+  sim.convocacoes.forEach(function (conv) { E.adicionarConvocacao(cenario, conv); });
+  const acum = E.controleAcumulado({
+    vagasOficiais: d.vagas, candidatos: d.candidatos, convocacoes: cenario.convocacoes
+  });
+  assert.equal(acum.totais.saldo, 0);
+  acum.porModalidade.forEach(function (m) { assert.equal(m.saldo, 0); });
+});
+
+test('modo A com 1 a 4 turmas adicionais fecha as vagas em todas as cidades', function () {
+  Object.keys(DADOS).forEach(function (id) {
+    const d = DADOS[id];
+    const t1 = E.criarConvocacaoT1(d.candidatos, { cidade: id, planoOficial: d.vagas });
+    const rest = E.vagasRestantes(d.vagas, [t1]);
+    const ja = new Set(t1.alocados.map(function (a) { return a.pedido; }));
+    const totais = [];
+
+    [1, 2, 3, 4].forEach(function (q) {
+      const sim = E.gerarSimulacao(d.candidatos, configOficial(d, {
+        modo: 'A', quantidadeAmpla: rest.AD, quantidadeTurmas: q
+      }), { t1: t1, vagasOficiais: d.vagas });
+
+      assert.equal(sim.convocacoes.length, q, id);
+      assert.equal(sim.convocacoes[q - 1].rotulo, 'T' + (q + 1), id);
+      assert.deepEqual([sim.planoBase.AD, sim.planoBase.NEG, sim.planoBase.PCD], [rest.AD, rest.NEG, rest.PCD], id);
+      assert.equal(totalAlocados(sim), rest.total, id);
+      assert.deepEqual(contarModalidades(sim), { AD: rest.AD, NEG: rest.NEG, PCD: rest.PCD }, id);
+      totais.push(totalAlocados(sim));
+
+      const todos = pedidos(sim);
+      assert.equal(new Set(todos).size, todos.length, id);
+      todos.forEach(function (p) { assert.equal(ja.has(p), false, id + ' duplicou ' + p); });
+
+      const anteriores = { AD: 0, NEG: 0, PCD: 0 };
+      sim.convocacoes.slice(0, -1).forEach(function (conv) {
+        E.ORDEM_MODALIDADES.forEach(function (seg) { anteriores[seg] += conv.resumo.porModalidade[seg]; });
+      });
+      const ultima = sim.convocacoes[sim.convocacoes.length - 1].resumo.porModalidade;
+      E.ORDEM_MODALIDADES.forEach(function (seg) {
+        assert.equal(ultima[seg], rest[seg] - anteriores[seg], id + ' ' + seg);
+      });
+    });
+
+    assert.deepEqual(totais, [rest.total, rest.total, rest.total, rest.total], id);
   });
 });
 
@@ -112,33 +237,20 @@ test('a modalidade efetiva da T1 prevalece e é justificada pelo item 74', funct
   });
 });
 
-test('marcar todas as candidatas como mulheres preenche a reserva sem alterar as vagas', function () {
+test('configuração e resultados usam apenas ampla, negros e PcD', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];
-    const sexo = {};
-    d.candidatos.forEach(function (c) { sexo[c.pedido] = 'F'; });
-    const r = E.executarConvocacao(d.candidatos, configOficial(d, {
-      percentuais: { ampla: 75, negros: 20, pcd: 5, mulheres: 25 }
-    }), { sexoPorPedido: sexo });
-    assert.equal(r.alocados.length, d.totalVagas, id);
-    assert.deepEqual(r.resumo.porModalidade, d.vagas, id);
-    assert.equal(r.resumo.mulheres, d.totalVagas, id);
-    assert.equal(r.resumo.porSubmodalidade.MULHER, r.resumo.reservaMulheresTotal, id);
-    assert.ok(r.resumo.reservaMulheresTotal > 0, id);
-  });
-});
-
-test('sem marcações de sexo, a reserva de mulheres não é preenchida e gera aviso', function () {
-  Object.keys(DADOS).forEach(function (id) {
-    const d = DADOS[id];
-    const r = E.executarConvocacao(d.candidatos, configOficial(d, {
-      percentuais: { ampla: 75, negros: 20, pcd: 5, mulheres: 25 }
-    }), {});
-    assert.equal(r.alocados.length, d.totalVagas, id);
-    assert.deepEqual(r.resumo.porModalidade, d.vagas, id);
-    assert.equal(r.resumo.mulheres, 0, id);
-    assert.equal(r.resumo.porSubmodalidade.MULHER, 0, id);
-    assert.ok(r.avisos.some(function (a) { return /Nenhuma candidata mulher/.test(a); }), id);
+    const cfg = configOficial(d);
+    assert.deepEqual(Object.keys(cfg.percentuais).sort(), ['ampla', 'negros', 'pcd'], id);
+    assert.equal(E.validarConfig(cfg).ok, true, id);
+    const sim = E.gerarSimulacao(d.candidatos, cfg, { vagasOficiais: d.vagas });
+    sim.convocacoes.forEach(function (conv) {
+      conv.alocados.forEach(function (a) {
+        assert.ok(['AD', 'NEG', 'PCD'].indexOf(a.modalidade) >= 0, id);
+        assert.ok(['GERAL', 'REMANESCENTE', 'OFICIAL'].indexOf(a.submodalidade) >= 0, id);
+        assert.equal(a.sexo, undefined, id);
+      });
+    });
   });
 });
 
