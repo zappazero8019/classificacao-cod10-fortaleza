@@ -35,6 +35,13 @@
     B: 'Modo B — simula desde a primeira turma pela classificação geral'
   };
 
+  // Opções individuais por turma (a partir da T2). A opção "percentual"
+  // preserva exatamente o comportamento já publicado.
+  var FORMAS_TURMA = {
+    percentual: 'Opção A — distribuição percentual atual',
+    total: 'Opção B — informar quantidade total de convocados'
+  };
+
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -382,6 +389,14 @@
       '<li><b>Modo A:</b> mantém a alocação histórica por turma, preservando a T1 oficial.</li>' +
       '<li><b>Modo B:</b> faz a alocação global e divide os candidatos entre as turmas, preservando a continuidade da classificação.</li>' +
       '</ul>' +
+      '<h4>5. Distribuição individual por turma (a partir da T2)</h4>' +
+      '<ul>' +
+      '<li><b>Opção A:</b> mantém exatamente a distribuição percentual já usada para aquela turma.</li>' +
+      '<li><b>Opção B:</b> você informa apenas o total de convocados da turma; ampla, negros e PcD são repartidos pelos percentuais com arredondamento comercial, respeitando os saldos disponíveis.</li>' +
+      '<li><b>Última turma — completar vagas restantes:</b> herda o saldo real de cada modalidade sem ultrapassá-lo. A opção só se aplica à última turma; em outra posição é ignorada e informada em aviso.</li>' +
+      '<li>Quando o total informado não cabe nos saldos ou não há candidato elegível suficiente, a diferença entre planejado, ofertado e efetivamente convocado é informada nos resultados, por modalidade.</li>' +
+      '<li>São hipóteses de simulação, não regra oficial do edital: não alteram T1, CR-1, classificação, desempate, elegibilidade, remanejamento, já convocados ou desistentes.</li>' +
+      '</ul>' +
       alerta('info', 'Convocação extra CR-1',
         'A CR-1 é adicional: reutiliza os percentuais configurados no cenário, sem percentuais independentes, e não altera as convocações imediatas.') +
       '</div>';
@@ -395,6 +410,69 @@
     box.textContent = 'Configuração atual deste cenário: AD ' + pct(cfg.percentuais.ampla) +
       ' · NEG ' + pct(cfg.percentuais.negros) + ' · PCD ' + pct(cfg.percentuais.pcd) +
       '. Se você alterou os percentuais, estes são os valores efetivamente usados.';
+  }
+
+  /** Números das turmas que podem ser configuradas individualmente (a partir da T2). */
+  function turmasConfiguraveis(cfg) {
+    var primeiro = cfg.modo === 'A' ? 2 : 1;
+    var nums = [];
+    for (var n = 2; n < primeiro + cfg.quantidadeTurmas && n <= 99; n++) nums.push(n);
+    return nums;
+  }
+
+  /** Ajustes individuais ativos, inclusive total zero (que será invalidado na geração). */
+  function temAjustesTurmas(cfg) {
+    var t = (cfg && cfg.turmas) || {};
+    return Object.keys(t).some(function (chave) {
+      var numero = parseInt(chave, 10) || 0;
+      var x = t[chave];
+      return numero >= 2 && !!x && (x.forma === 'total' || !!x.finalizar);
+    });
+  }
+
+  /** Controles individuais por turma, reutilizando os helpers e classes existentes. */
+  function renderTurmasLista(cfg) {
+    var nums = turmasConfiguraveis(cfg);
+    if (!nums.length) {
+      return alerta('info', 'Sem turmas para configurar',
+        'No Modo B a T1 é simulada pela classificação geral; configure ao menos 2 turmas para ajustar a T2 em diante.');
+    }
+    var ultimo = nums[nums.length - 1];
+    var html = '';
+    nums.forEach(function (n) {
+      var t = (cfg.turmas && cfg.turmas[String(n)]) || { forma: 'percentual', total: 0, finalizar: false };
+      html += '<h4>Turma T' + n + '</h4><div class="sim-grid estreito">' +
+        campoSelect('Distribuição', 'turmas.' + n + '.forma', t.forma, FORMAS_TURMA, FORMAS_TURMA[t.forma]) +
+        (t.forma === 'total'
+          ? campoNumero('Total de convocados', 'turmas.' + n + '.total', t.total,
+            { min: 1, max: 100000, dica: 'Total informado para esta turma; ampla, negros e PcD saem dos percentuais. Informe um valor maior que zero; zero não é permitido.' })
+          : '') +
+        '<label class="sim-check"><input type="checkbox" data-campo="turmas.' + n + '.finalizar"' +
+        (t.finalizar ? ' checked' : '') + '> Última turma — completar vagas restantes</label>' +
+        (t.finalizar && n !== ultimo
+          ? alerta('aviso', 'Opção ignorada',
+            ['A opção só se aplica à última turma (T' + ultimo + '); em T' + n + ' será ignorada.'])
+          : '') +
+        '</div>';
+    });
+    return html;
+  }
+
+  function renderTurmasSecao(cfg) {
+    return '<div class="sim-card" id="sim-turmas-card"><h3>Distribuição por turma — a partir da T2</h3>' +
+      '<p class="sim-sub">Cada turma pode manter a distribuição percentual atual (Opção A) ou informar apenas ' +
+      'o total de convocados (Opção B), repartido pelos percentuais com o mesmo arredondamento comercial. ' +
+      'A opção de última turma completa os saldos reais de ampla, negros e PcD, sem ultrapassá-los. ' +
+      'Se houver diferença entre o planejado e o efetivo, ela é informada após gerar.</p>' +
+      '<div id="sim-turmas-lista">' + renderTurmasLista(cfg) + '</div>' +
+      '<div id="sim-preview-turmas"></div></div>';
+  }
+
+  /** Recria os controles por turma após alterar a quantidade de turmas ou a forma. */
+  function atualizarListaTurmas() {
+    var lista = document.getElementById('sim-turmas-lista');
+    if (!lista || !App.cenario) return;
+    lista.innerHTML = renderTurmasLista(E.normalizarConfig(App.cenario.config));
   }
 
   function renderConfigSecao() {
@@ -411,7 +489,8 @@
       '<p class="sim-sub">A ORDEM É SEMPRE A DA CLASSIFICAÇÃO GERAL OFICIAL (maior nota para menor nota). ' +
       (c.modo === 'A'
         ? 'No Modo A, negros e PcD usam o saldo real de cada modalidade após a T1 oficial; os percentuais repartem as turmas intermediárias e a última fecha os saldos.'
-        : 'No Modo B livre, você informa o total de vagas do concurso; os percentuais distribuem ampla, negros e PcD com arredondamento comercial e soma exata.') + '</p>' +
+        : 'No Modo B livre, você informa o total de vagas do concurso; os percentuais distribuem ampla, negros e PcD com arredondamento comercial e soma exata.') +
+      ' A partir da T2, cada turma pode manter essa distribuição ou informar um total próprio, conforme o card abaixo.</p>' +
       '<div class="sim-grid">' +
       campoSelect('Modo', 'modo', c.modo, MODOS, MODOS[c.modo]) +
       campoNumero('Turmas simuladas', 'quantidadeTurmas', cfg.quantidadeTurmas,
@@ -436,6 +515,8 @@
       '<button type="button" class="sim-btn" data-acao="limpar">Limpar convocações</button>' +
       '<button type="button" class="sim-btn" data-acao="ir-criterio">Entender o critério</button>' +
       '</div></div>';
+
+    html += renderTurmasSecao(E.normalizarConfig(cfg));
 
     html += '<div class="sim-card" id="sim-cr-card"><h3>Nova convocação — Cadastro de Reserva</h3>' +
       '<p class="sim-sub">Convocação adicional <b>CR-1</b>. Informe as vagas solicitadas por modalidade; o total é calculado automaticamente. ' +
@@ -465,9 +546,36 @@
         (c.modo === 'A'
           ? 'O limite oficial é respeitado e a última turma fecha o saldo real de cada modalidade.'
           : 'O total informado define as vagas; os percentuais e o arredondamento comercial garantem soma exata.') +
-        ' Nenhum candidato é convocado duas vezes.') +
+        ' As opções individuais por turma não alteram a classificação, o desempate, a elegibilidade, o remanejamento nem os já convocados/desistentes. ' +
+        'Nenhum candidato é convocado duas vezes.') +
       '</div>';
     return html;
+  }
+
+  /** Prévia das cotas por turma usando exatamente o planejamento do motor. */
+  function atualizarPreviewTurmas(cfg, base) {
+    var box = document.getElementById('sim-preview-turmas');
+    if (!box) return;
+    if (!base) { box.innerHTML = ''; return; }
+    var divisao;
+    try {
+      divisao = E.planejarTurmas(cfg, base, cfg.modo === 'A' ? 2 : 1);
+    } catch (e) {
+      box.innerHTML = alerta('erro', 'Prévia por turma', e && e.message ? e.message : 'Não foi possível calcular as turmas.');
+      return;
+    }
+    var html = '<div class="sim-scroll"><table class="sim-tabela"><thead><tr>' +
+      '<th>Turma</th><th>Origem das cotas</th><th class="n">Planejado</th><th class="n">Ofertado</th>' +
+      '<th class="n">AD</th><th class="n">NEG</th><th class="n">PCD</th></tr></thead><tbody>';
+    divisao.turmas.forEach(function (t) {
+      html += '<tr><td><b>T' + t.numero + '</b></td><td>' + esc(E.origemTurma(t, cfg) || '—') + '</td>' +
+        '<td class="n">' + fmt(t.planejado) + '</td><td class="n">' + fmt(t.total) + '</td>' +
+        '<td class="n">' + fmt(t.vagas.AD) + '</td><td class="n">' + fmt(t.vagas.NEG) + '</td>' +
+        '<td class="n">' + fmt(t.vagas.PCD) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (divisao.avisos.length) html += alerta('aviso', 'Ajustes no planejamento das turmas', divisao.avisos);
+    box.innerHTML = html;
   }
 
   function atualizarPreviewConfig() {
@@ -479,6 +587,7 @@
     var validacao = E.validarConfig(cfg);
     if (!validacao.ok) {
       box.innerHTML = alerta('erro', 'Configuração inválida', validacao.erros);
+      atualizarPreviewTurmas(cfg, null);
       return;
     }
     var livre = cfg.modo === 'B' && cfg.totalVagas > 0;
@@ -498,6 +607,7 @@
     box.innerHTML = alerta('ok', 'Plano calculado',
       inicio + ' · Ampla: ' + fmt(base.AD) + detalheNEG + detalhePCD + ' · Total das modalidades: ' + fmt(base.total) +
       (base.avisos.length ? ' · ' + base.avisos.join(' ') : ''));
+    atualizarPreviewTurmas(cfg, base);
   }
 
   function atualizarPreviewCR() {
@@ -643,6 +753,42 @@
     return html + '</tbody></table></div>';
   }
 
+  /** Linha resumida com planejado, ofertado, efetivo e vagas não preenchidas. */
+  function resumoPlanejamentoHtml(conv) {
+    var p = conv && conv.planejamento;
+    if (!p) return '';
+    var v = p.porModalidade || {};
+    var r = conv.resumo || {};
+    var forma = p.forma === 'total' ? 'Opção B (total informado)'
+      : (p.finalizar ? 'Última turma (saldos restantes)'
+        : (p.forma === 'restante' || p.encerramento ? 'Encerramento automático (caminho legado)' : 'Opção A (percentual)'));
+    var html = '<div class="sim-mini">' + esc(forma) +
+      ' · planejado ' + fmt(p.planejado) +
+      (Number(p.ofertado) !== Number(p.planejado) ? ' · ofertado ' + fmt(p.ofertado) : '') +
+      ' · cotas AD ' + fmt(v.AD || 0) + '/NEG ' + fmt(v.NEG || 0) + '/PCD ' + fmt(v.PCD || 0) +
+      ' · efetivo ' + fmt(p.efetivo);
+    var faltas = (r.porSegmento || []).filter(function (s) { return Number(s.naoPreenchidas) > 0; })
+      .map(function (s) { return s.id + ' ' + fmt(s.naoPreenchidas); });
+    if (faltas.length) html += ' · não preenchidas: ' + esc(faltas.join(', '));
+    var naoConvocados = Math.max(0, Number(p.ofertado || 0) - Number(p.efetivo || 0));
+    if (naoConvocados > 0) html += ' · não convocados: ' + fmt(naoConvocados);
+    html += '</div>';
+    // Avisos da própria turma, já persistidos na convocação: planejado vs.
+    // ofertado/efetivo, remanejamento, saldos e opção ignorada. O prefixo
+    // T<n>: evita repetir avisos gerais da simulação em todas as linhas.
+    var prefixo = 'T' + (p.numero || '') + ':';
+    var vistosAviso = {};
+    var avisos = (conv.avisos || []).filter(function (x) {
+      if (typeof x !== 'string' || x.indexOf(prefixo) !== 0 || vistosAviso[x]) return false;
+      vistosAviso[x] = true;
+      return true;
+    });
+    if (avisos.length) {
+      html += '<div class="sim-mini">Avisos: ' + esc(avisos.join(' | ')) + '</div>';
+    }
+    return html;
+  }
+
   function renderHistorico(c) {
     var html = '<div class="sim-lista">';
     c.convocacoes.forEach(function (conv, i) {
@@ -661,7 +807,8 @@
         '<span class="sim-badge ' + (oficial ? 'oficial' : ehCR ? 'rem' : 'ok') + '">' +
         (oficial ? 'Oficial' : ehCR ? 'CR-1' : 'Simulada') + '</span>' +
         '</b><span>' + fmt((conv.alocados || []).length) + ' convocados · ' +
-        fmt(r.AD || 0) + ' ampla / ' + fmt(r.NEG || 0) + ' negros / ' + fmt(r.PCD || 0) + ' PcD</span></div></div>';
+        fmt(r.AD || 0) + ' ampla / ' + fmt(r.NEG || 0) + ' negros / ' + fmt(r.PCD || 0) + ' PcD</span>' +
+        resumoPlanejamentoHtml(conv) + '</div></div>';
     });
     html += '<div class="sim-linha"><div class="quem"><b>' +
       '<button type="button" class="sim-btn pequeno' + (App.convSelecionada === 'imediatas' ? ' primario' : '') +
@@ -1039,7 +1186,8 @@
   function aplicarCampo(input) {
     var campo = input.getAttribute('data-campo');
     if (!campo || campo === 'modo') return;
-    var valor = input.type === 'number' ? parseFloat(String(input.value).replace(',', '.')) : input.value;
+    var valor = input.type === 'checkbox' ? input.checked
+      : input.type === 'number' ? parseFloat(String(input.value).replace(',', '.')) : input.value;
     if (input.type === 'number' && !isFinite(valor)) valor = 0;
     if (campo.indexOf('cadastroReserva.') === 0) {
       var segmento = campo.split('.')[1];
@@ -1276,6 +1424,10 @@
     var campo = t.getAttribute('data-campo');
     if (!campo) return;
     aplicarCampo(t);
+    if (campo === 'quantidadeTurmas') {
+      E.removerTurmasExcluidas(App.cenario.config);
+      atualizarListaTurmas();
+    }
     atualizarPreviewConfig();
     atualizarPreviewCR();
     atualizarExplicacaoConvocacao();
@@ -1289,6 +1441,8 @@
     if (campo === 'modo') { trocarModo(t.value); return; }
     if (campo) {
       aplicarCampo(t);
+      if (campo === 'quantidadeTurmas') E.removerTurmasExcluidas(App.cenario.config);
+      if (campo === 'quantidadeTurmas' || /^turmas\.\d+\.forma$/.test(campo)) atualizarListaTurmas();
       atualizarPreviewConfig();
       atualizarPreviewCR();
       atualizarExplicacaoConvocacao();
@@ -1347,10 +1501,29 @@
     });
   }
 
+  /** Confirmação antes de descartar ajustes e/ou resultados ao trocar contexto. */
+  function confirmarDescarte(acao, c) {
+    var comConvocacoes = (c.convocacoes || []).length > 0;
+    var comAjustes = temAjustesTurmas(c.config);
+    if (!comConvocacoes && !comAjustes) return true;
+    var frases = [];
+    if (comAjustes) {
+      frases.push(comConvocacoes
+        ? 'As configurações individuais de turmas e as convocações geradas serão descartadas.'
+        : 'As configurações individuais de turmas deste cenário serão descartadas.');
+    } else {
+      frases.push('Todas as convocações deste cenário serão removidas.');
+    }
+    if (comConvocacoes && comAjustes) {
+      frases.push('A troca poderá substituir configurações e resultados; nada será transportado automaticamente.');
+    }
+    return window.confirm(acao + ' ' + frases.join(' ') + ' Continuar?');
+  }
+
   function trocarModo(novo) {
     var c = App.cenario;
     if (novo === c.modo) return;
-    if (c.convocacoes.length && !window.confirm('Trocar o modo remove todas as convocações deste cenário. Continuar?')) {
+    if (!confirmarDescarte('Trocar o modo', c)) {
       render();
       return;
     }
@@ -1368,7 +1541,7 @@
   function trocarCidade(id) {
     var c = App.cenario;
     if (id === c.cidade) return;
-    if (c.convocacoes.length && !window.confirm('Trocar a cidade remove as convocações deste cenário. Continuar?')) {
+    if (!confirmarDescarte('Trocar a cidade', c)) {
       render();
       return;
     }

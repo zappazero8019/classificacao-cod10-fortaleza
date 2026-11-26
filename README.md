@@ -12,7 +12,8 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
 - **Critério único de ordem**: sempre a classificação geral oficial (maior nota para menor nota), com os desempates já presentes na tabela. Não há critérios alternativos na configuração.
 - **Sem reserva feminina**: não há percentual de mulheres, marcação manual de candidatas, subcota feminina, indicadores ou relatórios relacionados.
 - **Resultados**: histórico por turma, lista nominal com `posição/total` da modalidade efetiva e com a situação racial/modalidade, não convocados, desistentes, contagem por modalidade, saldo acumulado, duplicidades, auditoria individual e comparação de cenários. Um negro aprovado na ampla continua identificado como negro, mas não consome vaga reservada (itens 74 e 144).
-- **Convocação extra**: a seção **Nova convocação — Cadastro de Reserva** acrescenta `CR-1` sem reprocessar T1/T2/T3, reutilizando os percentuais configurados no cenário, sem percentuais independentes, e apenas candidatos ainda não convocados.
+- **Flexibilidade por turma (a partir da T2)**: cada turma pode manter a distribuição percentual atual (Opção A) ou informar apenas o total de convocados (Opção B), repartido pelos percentuais com arredondamento comercial. A última turma pode completar os saldos reais de AD/NEG/PCD. É uma **hipótese de simulação**, não regra oficial do edital; sem configuração individual, o resultado é idêntico ao comportamento anterior.
+- **Convocação extra**: a seção **Nova convocação — Cadastro de Reserva** acrescenta `CR-1` sem reprocessar T1/T2/T3, reutilizando os percentuais configurados no cenário, sem percentuais independentes, e apenas candidatos ainda não convocados. As opções por turma não afetam a CR-1.
 - **Cenários**: salvar, abrir, duplicar, excluir e comparar no `localStorage` do navegador, sem envio a servidor.
 
 ## 2. Como usar
@@ -25,10 +26,11 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
    - informe a **quantidade de turmas simuladas**;
    - no **Modo B**, informe o **total de vagas do concurso** (`0` mantém o modo legado pela ampla); no **Modo A**, informe a **quantidade de convocados da ampla** — campo explicitamente da ampla, não do total;
    - ajuste os percentuais padrão **75% ampla / 20% negros / 5% PcD**, se desejar;
-   - confira o **Plano calculado** antes de gerar.
+   - em **Distribuição por turma — a partir da T2**, escolha, para cada turma, **Opção A** (percentual atual), **Opção B** (informar só o total de convocados) ou marcar **Última turma — completar vagas restantes**. O campo de total aparece somente na Opção B;
+   - confira o **Plano calculado** e a prévia por turma antes de gerar.
 5. Clique em **Gerar simulação**. As convocações anteriores do cenário são recalculadas com a configuração atual.
 6. Para acrescentar uma convocação de cadastro de reserva, use a seção **Nova convocação — Cadastro de Reserva**: informe AD, NEG e PCD, confira o total calculado e clique em **Adicionar CR-1**. As convocações imediatas não são recalculadas; **Remover CR-1** desfaz apenas essa convocação. Ao adicionar, a visão **Todas as turmas (acumulado)** é aberta por padrão; **Imediatas (sem CR)** e **CR-1** continuam disponíveis.
-7. Em **Resultados por turma**, alterne entre o acumulado, **Imediatas (sem CR)** e cada turma; os filtros de modalidade e turma são reaplicados e apenas uma opção de visualização fica destacada. A coluna **Pos. modalidade** mostra `posição/total` da modalidade efetiva, sem substituir a classificação geral. A coluna **Situação** distingue `Ampla — negro aprovado pela ampla` de `Negro — vaga reservada`; o filtro **Negros** inclui ambos. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para ver classificação geral, posição na lista negra, modalidade efetiva e se a vaga reservada foi consumida, sem alterar as posições já salvas.
+7. Em **Resultados por turma**, alterne entre o acumulado, **Imediatas (sem CR)** e cada turma; os filtros de modalidade e turma são reaplicados e apenas uma opção de visualização fica destacada. A coluna **Pos. modalidade** mostra `posição/total` da modalidade efetiva, sem substituir a classificação geral. A coluna **Situação** distingue `Ampla — negro aprovado pela ampla` de `Negro — vaga reservada`; o filtro **Negros** inclui ambos. Em **Saldos**, veja o controle por modalidade. Cada turma exibe planejado, ofertado, efetivo, cotas por modalidade e não convocados/não preenchidas quando houver diferença. Em **Auditoria**, busque nome, pedido ou classificação para ver classificação geral, posição na lista negra, modalidade efetiva e se a vaga reservada foi consumida, sem alterar as posições já salvas.
 8. Em **Cenários**, selecione pelo menos dois cenários e compare. Use **Salvar**, **Novo**, **Duplicar**, **Abrir** e **Excluir** conforme necessário.
 
 ### 2.1 Como funciona o critério de convocação?
@@ -101,7 +103,20 @@ Exemplos com os percentuais padrão 75% / 20% / 5%:
 
 Com `totalVagas = 680` e 75/20/5, o modo B reproduz as vagas publicadas (`510/136/34`) a partir da classificação geral. Com `totalVagas = 0`, o campo legado **Convocados da AMPLA (legado)** volta a definir o plano, preservando cenários salvos.
 
-### 2.4 Nova convocação — Cadastro de Reserva (CR-1)
+### 2.4 Distribuição individual por turma (a partir da T2)
+
+A seção **Distribuição por turma** lista somente as turmas configuráveis: no Modo A, de T2 até T(1 + quantidade simulada); no Modo B, de T2 até T(quantidade simulada), porque a T1 simulada permanece com a regra global. A lista cresce automaticamente com a quantidade de turmas e serve para T4, T5, T6 etc. — não é limitada a T3.
+
+- **Opção A — manter percentual atual**: usa exatamente o mesmo caminho de antes para aquela turma. No Modo A, cada turma é executada separadamente com `jaAlocados` acumulado; no Modo B, a alocação global permanece única e `dividirTurmas()` reparte a lista já alocada.
+- **Opção B — total de convocados**: você informa só o total da turma; AD/NEG/PCD são repartidos por `distribuirSegmentos(total, percentuais, 'comercial')`, com NEG e PCD por arredondamento comercial e AD como resíduo. O total é limitado aos saldos disponíveis; a diferença entre planejado, ofertado e efetivo é informada. **O valor informado é o objetivo daquela turma: a quantidade não é transferida para outra turma.** Quando não há candidato elegível na modalidade prevista, o remanejamento usa uma vaga da própria turma; se faltarem candidatos, o efetivo fica abaixo do planejado com justificativa. O total informado deve ser maior que zero — `0` é recusado com aviso no campo e impede a geração.
+- **Última turma — completar vagas restantes**: a turma final herda o `pendente` real de cada modalidade e recebe o que sobrou, sem ultrapassar saldos. Se marcada em outra posição, a opção é ignorada, o checkbox é sinalizado como ignorado e um aviso é exibido. A última turma continua respeitando classificação, desempate, elegibilidade, remanejamento, já convocados e desistentes. No caminho legado (sem sua escolha), o histórico mostra **Encerramento automático (caminho legado)**; quando você marca a opção, mostra **Última turma (saldos restantes)**.
+- **Exibição**: a prévia usa o próprio `planejarTurmas()` do motor. Após gerar — e também depois de recarregar a página e abrir o cenário — o histórico mostra a forma usada, o planejado, o ofertado (quando diferente), as cotas por modalidade, o efetivo, os não convocados, as vagas não preenchidas e os **avisos da turma** (planejado × ofertado/efetivo, remanejamento, saldos e opção ignorada). Avisos antigos desaparecem quando uma nova geração substitui os resultados.
+
+Sem qualquer configuração individual ativa, `planejarTurmas()` chama diretamente `distribuirTurmasPorSaldo()` (Modo A) ou `distribuirTurmasPorModalidade()` (Modo B). Cenários antigos, inclusive os já publicados, continuam com resultados idênticos. Trocar cidade ou modo recria a configuração padrão e apaga os ajustes por turma; se houver ajustes ou convocações, a troca pede confirmação. Cancelar preserva integralmente a configuração e os resultados atuais. Nada é transportado automaticamente entre cidades ou modos.
+
+**Importante:** essas opções são hipóteses de estudo, não uma regra do edital. Não alteram T1, CR-1, classificação, desempate, elegibilidade, remanejamento, já convocados nem desistentes. Não há unificação entre Modo A e Modo B.
+
+### 2.5 Nova convocação — Cadastro de Reserva (CR-1)
 
 A CR-1 é uma convocação **adicional**, identificada separadamente de T1/T2/T3. O usuário informa as vagas solicitadas em `AD`, `NEG` e `PCD`; o total é a soma dos três campos. A distribuição efetiva é recalculada com `distribuirSegmentos(total, percentuais, 'comercial')`, usando **os percentuais configurados no cenário** — a CR não possui percentuais independentes. Se os números digitados divergirem da distribuição exigida, eles são ajustados e o aviso aparece no resumo.
 
@@ -122,6 +137,9 @@ A CR não altera as convocações imediatas: rótulos, pedidos, modalidades, pos
 | `percentuais.negros` | `20` | Reserva do item 72. |
 | `percentuais.pcd` | `5` | Reserva do item 61. |
 | `observacao` | vazio | Texto livre guardado no cenário. |
+| `turmas[n].forma` | `percentual` | Por turma configurável (`n` ≥ 2): `percentual` (Opção A) ou `total` (Opção B). Somente `total` com `total > 0` ativa a ramificação individual. |
+| `turmas[n].total` | `0` | Total de convocados da turma na Opção B; ignorado na Opção A. |
+| `turmas[n].finalizar` | `false` | Faz a turma completar os saldos reais; só é aplicado na última turma. |
 | `cadastroReserva` | `0/0/0` | Campos `AD/NEG/PCD` da CR-1, guardados no cenário e **fora** de `config`; não criam percentuais próprios. |
 
 Os três percentuais devem somar 100%. No Modo A e no modo legado, a interface mostra o limite de ampla disponível e avisa quando há limitação pelas vagas restantes. No Modo B livre, o limite é o total informado; a prévia registra o arredondamento comercial e a soma exata das modalidades.
@@ -187,6 +205,21 @@ parte_i            = floor(totalSaldo / quantidadeTurmas)        (i < última)
 
 Se a cota de uma modalidade exceder seu saldo, ela é limitada e o excedente passa para a turma de fechamento, com aviso na auditoria. Com `199/87/19` e duas turmas: T2 `114/30/8 = 152` e T3 `85/57/11 = 153` — total 305, que somados à T1 oficial de 375 chegam às 680 vagas, sem saldo remanescente. A soma das cotas é sempre exatamente o saldo, sem vagas extras por arredondamento.
 
+**Com configuração individual ativa** (`planejarTurmas()`):
+
+```
+Opção A (qualquer turma configurável) = caminho legado daquela turma
+Opção B (turma n)                     = [AD,NEG,PCD]_n = distribuirSegmentos(total_n, percentuais, 'comercial')
+                                        limitado ao saldo pendente por modalidade
+finalizar (última turma)              = [AD,NEG,PCD] = pendente real de cada modalidade
+```
+
+No Modo A, as turmas Opção A executam `executarConvocacao()` com `jaAlocados` acumulado; a Opção B informa o total da turma antes da alocação; a última turma herda o saldo após as anteriores. No Modo B, `alocar()` continua **global e única** (`AD → NEG → PCD`), preservando a continuidade histórica; com ajuste individual ativo, `dividirTurmasRespeitandoPlanos()` reparte essa chamada única em blocos por modalidade, respeitando o limite de cada turma e sem deixar remanescentes ocuparem cotas normais das turmas anteriores.
+
+No Modo B com ajuste individual, as turmas com quantitativo fixo são reservadas primeiro, com o rateio `75/20/5` por modalidade. As turmas percentuais recebem **a cota histórica calculada por `distribuirTurmasPorModalidade()` sobre a base completa**, limitada ao saldo realmente disponível — não um novo rateio sobre o que sobrou. A turma marcada como encerramento recebe o saldo real depois das anteriores, e a ampla continua absorvendo o resíduo de arredondamento. Assim, marcar só a última turma como encerramento não altera os números: com `680` e quatro turmas o plano é `171/171/169/169`, igual ao caminho legado. Com `T2 = 250`, `T3 = 150` e `T4` encerrando, o resultado é `T1 171 (128/34/9)`, `T2 250 (187/50/13)`, `T3 150 (112/30/8)` e `T4 109 (83/22/4)`, totalizando `680` sem duplicados.
+
+O remanejamento preenche vagas da própria turma; o que sobrar da chamada global é avisado e não é convocado. Sem ajuste individual, `dividirTurmas()` continua exatamente como antes. A diferença entre planejado, ofertado e efetivo aparece em avisos persistidos na convocação. `temConfigTurmas()` ignora configurações órfãs de turmas removidas, para que elas não alterem o resultado.
+
 ### 4.3 Ordem e elegibilidade
 
 - A ordenação usa `classGeral` (e `ordem` apenas como desempate técnico), preservando os desempates oficiais do item 155.
@@ -207,7 +240,9 @@ Modo B (T1 + T2)         = alocar(classificação, total configurado)
                            → dividirTurmas(lista já alocada, cotas por turma)
 ```
 
-As turmas do Modo B apenas **repartem a lista já alocada**; não refazem a alocação com o corte da ampla reiniciado em cada turma. Com `totalVagas = 680` (510/136/34), a T1 e a T2 juntas têm exatamente os mesmos 680 pedidos, com as mesmas modalidades e posições, da chamada única (T1 `255/68/17`, T2 `255/68/17`). A regra de distribuição de vagas entre turmas não foi alterada: ela continua rateando cada modalidade proporcionalmente, com a última turma absorvendo o resto.
+As turmas do Modo B apenas **repartem a lista já alocada**; não refazem a alocação com o corte da ampla reiniciado em cada turma. Com `totalVagas = 680` (510/136/34), a T1 e a T2 juntas têm exatamente os mesmos 680 pedidos, com as mesmas modalidades e posições, da chamada única (T1 `255/68/17`, T2 `255/68/17`). Sem ajuste individual, a regra histórica continua rateando cada modalidade proporcionalmente, com a última turma absorvendo o resto.
+
+Com ajuste individual, `dividirTurmasRespeitandoPlanos()` mantém a continuidade histórica: percorre AD, NEG e PCD em blocos, na ordem da chamada global, e consome a cota de cada turma em sequência. Os remanescentes classificados pelos itens 71/76 são separados e preenchem a turma de encerramento (ou a última com capacidade), sem ocupar antes as cotas normais das turmas anteriores. No cenário sintético de 120 candidatos intercalados, com `T2 = 10` e `T3` encerrando, o resultado é `T1 34`, `T2 10` e `T3 56`, com os cinco remanescentes apenas na T3 e zero inversões de classificação dentro de cada modalidade.
 
 **Modo A inalterado** — continua com o fluxo anterior, turma a turma: cada convocação recebe seu próprio plano e `executarConvocacao()` é chamado com `jaAlocados` acumulado. A alocação global **não** é aplicada ao Modo A. Essa distinção é intencional: a correção trata somente da continuidade entre T1/T2 simuladas no Modo B. Testes de regressão fixam o comportamento do Modo A, inclusive o cenário sintético em que a alocação global produziria 21 remanescentes (o fluxo anterior produz zero).
 
@@ -275,7 +310,7 @@ convocados_CR    = alocar(pool, planoCR)   // mesma ordem e elegibilidade das im
 
 O `tamanho` da CR é o total informado; a soma das cotas é exata. A posição por modalidade na CR continua a numeração das convocações anteriores e o denominador passa a incluir as vagas da CR (por exemplo, ampla `8/11` depois de sete vagas imediatas mais quatro da CR). Os textos de T1/T2/T3 são preservados — inclusive o denominador anterior — porque a CR nunca reescreve convocações imediatas.
 
-`controleAcumulado()` e `vagasRestantes()` excluem a CR do saldo oficial; `resumoCenario()` mantém os convocados da CR no total nominal, mas não soma suas vagas ao total de vagas do edital na comparação. A remoção da CR (`removerConvocacaoCR`) atua somente nas convocações com `tipo === 'CR'`.
+`controleAcumulado()` e `vagasRestantes()` excluem a CR do saldo oficial; `resumoCenario()` mantém os convocados da CR no total nominal, mas não soma suas vagas ao total de vagas do edital na comparação. A remoção da CR (`removerConvocacaoCR`) atua somente nas convocações com `tipo === 'CR'`. A CR usa exclusivamente `cfg.percentuais` e os pedidos já convocados: `config.turmas` não interfere em T1/T2/T3, nos saldos imediatos, no total da CR nem na elegibilidade. Adicionar ou remover CR-1 não altera nenhuma convocação existente.
 
 ## 5. Persistência e cenários
 
@@ -298,9 +333,10 @@ test/dados-oficiais.test.js   parser e leitura de DOM
 test/engine.test.js           regras do motor e ausência das opções removidas
 test/integridade.test.js      paridade com os dados oficiais e T1 preservada
 test/continuidade.test.js     igualdade no Modo B, regressão do Modo A e dados oficiais
+test/turmas-flexiveis.test.js 17 cenários de flexibilidade por turma e auditoria comparativa
 ```
 
-O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `segmentoDaModalidade`, `consumiuVagaReservada`, `situacaoModalidade`, `posicoesNegras`, `textoPosicaoNegra`, `posicoesPorSegmento`, `totaisVagasPorModalidade`, `aplicarPosicoesPorSegmento`, `textoPosicaoSegmento`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
+O motor não toca o DOM. No navegador, os módulos são expostos em `window.SimuladorSEAS.Engine` e `window.SimuladorSEAS.DadosOficiais`; no Node, são carregados por `require()`. API principal do motor: `normalizarConfig`, `validarConfig`, `normalizarTurmas`, `temConfigTurmas`, `planejarTurmas`, `avisoConvocacaoTurma`, `origemTurma`, `calcularVagasPorModalidade`, `calcularPlanoPorSaldo`, `distribuirTurmasPorModalidade`, `distribuirTurmasPorSaldo`, `executarConvocacao`, `criarConvocacaoT1`, `gerarSimulacao`, `segmentoDaModalidade`, `consumiuVagaReservada`, `situacaoModalidade`, `posicoesNegras`, `textoPosicaoNegra`, `posicoesPorSegmento`, `totaisVagasPorModalidade`, `aplicarPosicoesPorSegmento`, `textoPosicaoSegmento`, `controleAcumulado`, `vagasRestantes`, `agregarAlocados`, `compararCenarios` e as funções de cenário.
 
 ## 7. Auditoria Graphify
 
@@ -319,12 +355,17 @@ node --check simulacao/engine.js
 node --check simulacao/ui.js
 node --check test/engine.test.js
 node --check test/continuidade.test.js
+node --check test/turmas-flexiveis.test.js
 node --test
 ```
 
-Resultado verificado: **67 testes, 67 aprovados, 0 falhas** (incluindo os testes de CR-1 e de interface). `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
+Resultado verificado: **107 testes, 107 aprovados, 0 falhas** (67 anteriores, incluindo CR-1 e interface, 31 de flexibilidade por turma e 9 de encerramento/cotas históricas/continuidade). `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
+
+A auditoria comparativa fixa hashes SHA-256 dos cenários anteriores: Modo A oficial (`b8fcbbdf…`), Modo B livre (`37e7737d…`), Modo B legado (`c190ea08…`) e CR-1 (`9115a91f…`). Com todas as turmas no modo atual, posições, quantidades, ordem, modalidades e rótulos permanecem idênticos; os quatro hashes são reproduzidos pelos testes.
 
 Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), **negro dentro da ampla / negro na reserva / negro fora das duas classificações nos dois modos**, **62 negras na ampla e 49 na reserva na T1 oficial de Fortaleza**, **posição na lista negra e distinção entre identidade racial e modalidade efetiva**, **igualdade exata entre chamada única e T1+T2 (pedidos, nomes, classificação, modalidade, nota e posição) com dados sintéticos, em Fortaleza e nas três cidades, incluindo os 30 nomes que antes desapareciam, continuidade das posições na T2 e saldos zerados**, **regressão do Modo A contra o comportamento do HEAD (hash golden do cenário sintético, zero remanescentes) e preservação das vagas/T1 oficiais das três cidades**, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
+
+Os 40 cenários do arquivo `test/turmas-flexiveis.test.js` cobrem: auditoria dos quatro hashes anteriores, compatibilidade de cenários antigos e reload, Opção A nos dois modos, Opção B com arredondamento comercial nos dois modos, total acima do saldo, total em turma posterior, limite por modalidade, última turma com saldos reais e não preenchidas, `finalizar` fora da última posição, já convocados/desistentes, T4/T5/T6, separação dos modos, CR-1 adicional e preservada, controles da interface (checkbox, prévia e resumo), T1 oficial com T2 fixa e T3 encerramento nos dois modos, cotas exatas por modalidade no cenário 680/250/150/encerramento, encerramento sem totais fixos idêntico ao legado, saldos diferentes por modalidade, falta de elegíveis e remanejamento dos itens 71/76, remanescentes sem consumo antecipado de cotas, zero inversões, zero duplicidades e avisos de insuficiência.
 
 A integridade byte a byte do conteúdo oficial também foi conferida: desconsideradas as inclusões da aba Simulação no `index.html`, o conteúdo oficial permanece idêntico ao da versão anterior ao módulo. `verify-official.js` confirma `igual: true` e as 48 tabelas oficiais.
 
@@ -334,4 +375,6 @@ A integridade byte a byte do conteúdo oficial também foi conferida: desconside
 - No Modo A o fechamento integral depende de existirem candidatos elegíveis suficientes em cada modalidade; se faltarem, a reversão dos itens 71/76 registra o remanescente em vez de inventar vagas. Nos dados oficiais das três cidades há folga suficiente e o saldo final é zero.
 - No navegador de teste com arquivo `file://`, o `localStorage` pode ser descartado em recarga; a serialização e a persistência dentro da sessão foram validadas, e os testes cobrem o ciclo completo no Node.
 - Graphify opera em modo AST/local, sem rótulos semânticos de comunidades e com aviso de versão mais antiga que a skill.
+- A distribuição individual por turma é hipótese de simulação, não regra oficial. Ela não cria vagas além dos saldos nem além do total global: se o total informado não couber ou faltarem candidatos elegíveis, o efetivo pode ficar menor e a diferença é avisada (planejado, ofertado, efetivo e não preenchidas). O remanejamento da ampla ocorre dentro do quantitativo da própria turma; nenhuma turma recebe convocados além do planejado.
+- A opção **Última turma — completar vagas restantes** só vale para a última turma gerada. Trocar cidade ou modo apaga os ajustes por turma, mas agora pede confirmação quando há ajustes ou convocações; cancelar preserva tudo. Apenas os resultados gerados novamente refletem a configuração atual.
 - O módulo não altera nem substitui atos oficiais, editais ou nomeações; é apenas uma ferramenta de estudo de cenários.
