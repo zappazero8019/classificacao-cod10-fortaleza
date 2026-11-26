@@ -567,12 +567,9 @@
     return (pos ? pos : '—') + '/' + total;
   }
 
-  /** Anexa a posição por segmento aos convocados do cenário (muta o cenário). */
-  function aplicarPosicoesPorSegmento(cenario, opcoes) {
-    opcoes = opcoes || {};
-    var candidatos = opcoes.candidatos || (cenario && cenario.candidatos) || null;
-    var info = posicoesPorSegmento(cenario, candidatos, opcoes);
-    ((cenario && cenario.convocacoes) || []).forEach(function (conv) {
+  /** Anexa uma informação de posições já calculada às convocações informadas. */
+  function aplicarInfoPosicoes(convocacoes, info) {
+    (convocacoes || []).forEach(function (conv) {
       (conv.alocados || []).forEach(function (a) {
         var seg = a.modalidade || segmentoDaModalidade(a);
         if (!MODALIDADES[seg]) return;
@@ -591,6 +588,22 @@
         a.posicaoNegraTexto = textoPosicaoNegra(a.pedido, info);
       });
     });
+  }
+
+  /**
+   * Anexa a posição por segmento aos convocados do cenário (muta o cenário).
+   * Com `preservarConvocacoes`, apenas as convocações CR são atualizadas: as
+   * imediatas conservam integralmente o texto de posição já gerado.
+   */
+  function aplicarPosicoesPorSegmento(cenario, opcoes) {
+    opcoes = opcoes || {};
+    var candidatos = opcoes.candidatos || (cenario && cenario.candidatos) || null;
+    var info = posicoesPorSegmento(cenario, candidatos, opcoes);
+    var convocacoes = (cenario && cenario.convocacoes) || [];
+    if (opcoes.preservarConvocacoes) {
+      convocacoes = convocacoes.filter(function (conv) { return conv && conv.tipo === 'CR'; });
+    }
+    aplicarInfoPosicoes(convocacoes, info);
     return info;
   }
 
@@ -1223,6 +1236,135 @@
     };
   }
 
+  /** Pedidos de vagas informados para a convocação extra de cadastro de reserva. */
+  function normalizarVagasCR(vagas) {
+    vagas = vagas || {};
+    return {
+      AD: Math.max(0, inteiro(vagas.AD, 0)),
+      NEG: Math.max(0, inteiro(vagas.NEG, 0)),
+      PCD: Math.max(0, inteiro(vagas.PCD, 0))
+    };
+  }
+
+  /**
+   * Convocação adicional de cadastro de reserva (CR-1).
+   *
+   * Não reprocessa nem altera T1/T2/T3: lê os pedidos já convocados e apenas
+   * acrescenta uma convocação nova. As cotas usam os percentuais da própria
+   * configuração original, com o mesmo arredondamento comercial.
+   */
+  function gerarConvocacaoCR(candidatos, config, opcoes) {
+    opcoes = opcoes || {};
+    var cfg = normalizarConfig(config);
+    var validacao = validarConfig(cfg);
+    if (!validacao.ok) {
+      var erro = new Error(validacao.erros.join(' '));
+      erro.erros = validacao.erros;
+      throw erro;
+    }
+
+    var solicitadas = normalizarVagasCR(opcoes.vagas);
+    var totalSolicitado = solicitadas.AD + solicitadas.NEG + solicitadas.PCD;
+    if (totalSolicitado <= 0) throw new Error('Informe ao menos uma vaga para a CR-1.');
+
+    var partes = distribuirSegmentos(totalSolicitado, cfg.percentuais, 'comercial');
+    var vagas = { AD: partes[0], NEG: partes[1], PCD: partes[2] };
+    var avisos = [
+      'CR-1: ' + totalSolicitado + ' vaga(s) solicitada(s) e repartida(s) por ' +
+        cfg.percentuais.ampla + '%/' + cfg.percentuais.negros + '%/' + cfg.percentuais.pcd +
+        '% com o mesmo arredondamento comercial da configuração original.'
+    ];
+    if (vagas.AD !== solicitadas.AD || vagas.NEG !== solicitadas.NEG || vagas.PCD !== solicitadas.PCD) {
+      avisos.push('Os pedidos por modalidade (' + solicitadas.AD + '/' + solicitadas.NEG + '/' + solicitadas.PCD +
+        ') foram ajustados para ' + vagas.AD + '/' + vagas.NEG + '/' + vagas.PCD +
+        ' para preservar os percentuais configurados; o total permanece ' + totalSolicitado + '.');
+    }
+
+    var ja = [];
+    if (opcoes.cenario) {
+      var mapa = agregarAlocados(opcoes.cenario);
+      Object.keys(mapa).forEach(function (p) { ja.push(p); });
+    }
+    (opcoes.jaAlocados || []).forEach(function (p) { ja.push(p); });
+
+    var plano = {
+      vagasTotais: totalSolicitado,
+      percentuais: copiar(cfg.percentuais),
+      segments: ORDEM_MODALIDADES.map(function (id) {
+        var m = MODALIDADES[id];
+        return {
+          id: id, nome: m.nome, curto: m.curto, cor: m.cor,
+          percentual: id === 'AD' ? cfg.percentuais.ampla : id === 'NEG' ? cfg.percentuais.negros : cfg.percentuais.pcd,
+          vagas: vagas[id], preenchidas: 0, vagasNaoPreenchidas: 0
+        };
+      }),
+      origemSegmentos: 'percentuais da configuração original (arredondamento comercial; ampla absorve o resíduo)',
+      avisos: avisos.slice()
+    };
+
+    var resultado = executarConvocacao(candidatos, cfg, {
+      jaAlocados: ja,
+      plano: plano,
+      cotas: [vagas],
+      rotuloBase: 'CR-1',
+      rotulo: 'CR-1',
+      permitirRemanescente: opcoes.permitirRemanescente !== false
+    });
+
+    resultado.tipo = 'CR';
+    resultado.nome = 'CR-1';
+    resultado.rotulo = 'CR-1';
+    resultado.solicitadas = solicitadas;
+    resultado.cotasCR = vagas;
+    resultado.alocados.forEach(function (a) {
+      a.turma = 1;
+      a.turmaRotulo = 'CR-1';
+      a.justificativa = 'CR-1 — cadastro de reserva (percentuais da configuração original). ' + a.justificativa;
+    });
+    if (resultado.turmas.length) {
+      resultado.turmas[0].rotulo = 'CR-1';
+      resultado.turmas[0].numero = 1;
+    }
+
+    var porSegmento = (resultado.resumo.porSegmento || []).map(function (s) {
+      var remanejadas = resultado.alocados.filter(function (a) {
+        return a.modalidade === s.id && a.submodalidade === 'REMANESCENTE';
+      }).length;
+      return Object.assign({}, s, {
+        solicitadas: solicitadas[s.id],
+        convocadas: resultado.resumo.porModalidade[s.id] || 0,
+        remanejadas: remanejadas
+      });
+    });
+    resultado.resumo.porSegmento = porSegmento;
+    resultado.resumo.solicitadas = solicitadas;
+    // Preenchidas/não preenchidas se referem às vagas solicitadas por
+    // modalidade; as remanejadas aparecem em `porSegmento` e nos avisos.
+    resultado.resumo.preenchidas = porSegmento.reduce(function (soma, s) {
+      return soma + Math.max(0, inteiro(s.preenchidas, 0));
+    }, 0);
+    resultado.resumo.naoPreenchidas = porSegmento.reduce(function (soma, s) {
+      return soma + Math.max(0, inteiro(s.naoPreenchidas != null ? s.naoPreenchidas : s.vagasNaoPreenchidas, 0));
+    }, 0);
+    resultado.resumo.justificativas = avisos.concat(resultado.avisos || []).filter(function (texto, i, lista) {
+      return lista.indexOf(texto) === i;
+    });
+
+    // As posições da CR continuam a sequência das imediatas, mas nenhuma
+    // convocação anterior é reescrita: só a nova recebe as informações abaixo.
+    var anteriores = (opcoes.cenario && opcoes.cenario.convocacoes) ? opcoes.cenario.convocacoes.slice() : [];
+    var cenarioPosicoes = { convocacoes: anteriores.concat([resultado]), config: cfg };
+    var info = posicoesPorSegmento(cenarioPosicoes, candidatos, {
+      vagasOficiais: opcoes.vagasOficiais,
+      config: cfg
+    });
+    aplicarInfoPosicoes([resultado], info);
+    resultado.vagasPorModalidade = copiar(info.totais);
+    resultado.posicoesPorModalidade = copiar(info.posicoes);
+    resultado.avisos = resultado.resumo.justificativas.slice();
+    return resultado;
+  }
+
   function agregarAlocados(cenario) {
     var mapa = {};
     (cenario.convocacoes || []).forEach(function (conv, idx) {
@@ -1242,7 +1384,13 @@
     var mapa = agregarAlocados(cenario);
     var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
     var totalVagas = 0;
+    var convocacoesCR = 0;
     (cenario.convocacoes || []).forEach(function (c) {
+      if (c.tipo === 'CR') {
+        // CR é turma adicional: não consome vagas do edital no comparativo.
+        convocacoesCR++;
+        return;
+      }
       if (c.tipo === 'T1_OFICIAL') totalVagas += (c.alocados || []).length;
       else totalVagas += (c.plano && c.plano.vagasTotais) || (c.config && c.config.vagasTotais) || 0;
     });
@@ -1264,7 +1412,8 @@
       totalCandidatos: totalCandidatos,
       totalDesistentes: totalDesistentes,
       cadastroReserva: Math.max(0, totalCandidatos - totalDesistentes - totalConvocados),
-      convocacoes: (cenario.convocacoes || []).length
+      convocacoes: (cenario.convocacoes || []).length,
+      convocacoesCR: convocacoesCR
     };
   }
 
@@ -1278,9 +1427,10 @@
     };
     var t1 = { AD: 0, NEG: 0, PCD: 0 };
     var simuladas = { AD: 0, NEG: 0, PCD: 0 };
+    var cr = { AD: 0, NEG: 0, PCD: 0 };
     var ja = {};
     (opcoes.convocacoes || []).forEach(function (conv) {
-      var destino = conv.tipo === 'T1_OFICIAL' ? t1 : simuladas;
+      var destino = conv.tipo === 'T1_OFICIAL' ? t1 : conv.tipo === 'CR' ? cr : simuladas;
       (conv.alocados || []).forEach(function (a) {
         if (destino[a.modalidade] != null) destino[a.modalidade]++;
         ja[String(a.pedido)] = true;
@@ -1306,9 +1456,22 @@
     });
 
     var acum = { AD: 0, NEG: 0, PCD: 0 };
+    var acumCR = { AD: 0, NEG: 0, PCD: 0 };
     var porTurma = [];
+    var porCR = [];
     (opcoes.convocacoes || []).forEach(function (conv) {
       if (conv.tipo === 'T1_OFICIAL') return;
+      if (conv.tipo === 'CR') {
+        (conv.alocados || []).forEach(function (a) {
+          if (acumCR[a.modalidade] != null) acumCR[a.modalidade]++;
+        });
+        porCR.push({
+          rotulo: conv.rotulo || conv.nome || 'CR-1',
+          AD: acumCR.AD, NEG: acumCR.NEG, PCD: acumCR.PCD,
+          total: acumCR.AD + acumCR.NEG + acumCR.PCD
+        });
+        return;
+      }
       (conv.alocados || []).forEach(function (a) {
         if (acum[a.modalidade] != null) acum[a.modalidade]++;
       });
@@ -1322,10 +1485,12 @@
     return {
       porModalidade: porModalidade,
       porTurma: porTurma,
+      porCR: porCR,
       totais: {
         previsto: previsto.AD + previsto.NEG + previsto.PCD,
         t1: t1.AD + t1.NEG + t1.PCD,
         simuladas: simuladas.AD + simuladas.NEG + simuladas.PCD,
+        cr: cr.AD + cr.NEG + cr.PCD,
         saldo: ORDEM_MODALIDADES.reduce(function (a, id) {
           return a + Math.max(0, previsto[id] - t1[id] - simuladas[id]);
         }, 0)
@@ -1418,6 +1583,7 @@
       criadoEm: opcoes.criadoEm || agora,
       atualizadoEm: agora,
       config: normalizarConfig(opcoes.config || {}),
+      cadastroReserva: normalizarVagasCR(opcoes.cadastroReserva),
       totalCandidatos: inteiro(opcoes.totalCandidatos, 0),
       totalDesistentes: inteiro(opcoes.totalDesistentes, 0),
       convocacoes: []
@@ -1438,6 +1604,7 @@
       config: copiar(resultado.config || {}),
       plano: copiar(resultado.plano || {}),
       cotas: copiar(resultado.cotas || []),
+      solicitadas: copiar(resultado.solicitadas || {}),
       resumo: copiar(resultado.resumo || {}),
       alocados: copiar(resultado.alocados || []),
       turmas: (resultado.turmas || []).map(function (t) {
@@ -1468,6 +1635,7 @@
 
   function reidratarCenario(cenario) {
     if (!cenario) return cenario;
+    cenario.cadastroReserva = normalizarVagasCR(cenario.cadastroReserva);
     cenario.convocacoes = (cenario.convocacoes || []).map(reidratarConvocacao);
     return cenario;
   }
@@ -1477,6 +1645,16 @@
     var removida = cenario.convocacoes.pop();
     cenario.atualizadoEm = new Date().toISOString();
     return removida;
+  }
+
+  /** Remove somente CR-1; as convocações imediatas permanecem intactas. */
+  function removerConvocacaoCR(cenario) {
+    if (!cenario) return [];
+    var convocacoes = cenario.convocacoes || [];
+    var removidas = convocacoes.filter(function (conv) { return conv && conv.tipo === 'CR'; });
+    cenario.convocacoes = convocacoes.filter(function (conv) { return !conv || conv.tipo !== 'CR'; });
+    if (removidas.length) cenario.atualizadoEm = new Date().toISOString();
+    return removidas;
   }
 
   function serializarCenario(cenario) {
@@ -1504,6 +1682,10 @@
   function vagasRestantes(vagasOficiais, convocacoes) {
     var usadas = { AD: 0, NEG: 0, PCD: 0 };
     (convocacoes || []).forEach(function (conv) {
+      if (conv.tipo === 'CR') {
+        // Convocação extra: não reduz o saldo das vagas do edital.
+        return;
+      }
       if (conv.tipo === 'T1_OFICIAL') {
         (conv.alocados || []).forEach(function (a) {
           if (usadas[a.modalidade] != null) usadas[a.modalidade]++;
@@ -1555,6 +1737,9 @@
     executarConvocacao: executarConvocacao,
     criarConvocacaoT1: criarConvocacaoT1,
     gerarSimulacao: gerarSimulacao,
+    normalizarVagasCR: normalizarVagasCR,
+    gerarConvocacaoCR: gerarConvocacaoCR,
+    removerConvocacaoCR: removerConvocacaoCR,
     agregarAlocados: agregarAlocados,
     resumoCenario: resumoCenario,
     controleAcumulado: controleAcumulado,

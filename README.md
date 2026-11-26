@@ -12,6 +12,7 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
 - **Critério único de ordem**: sempre a classificação geral oficial (maior nota para menor nota), com os desempates já presentes na tabela. Não há critérios alternativos na configuração.
 - **Sem reserva feminina**: não há percentual de mulheres, marcação manual de candidatas, subcota feminina, indicadores ou relatórios relacionados.
 - **Resultados**: histórico por turma, lista nominal com `posição/total` da modalidade efetiva e com a situação racial/modalidade, não convocados, desistentes, contagem por modalidade, saldo acumulado, duplicidades, auditoria individual e comparação de cenários. Um negro aprovado na ampla continua identificado como negro, mas não consome vaga reservada (itens 74 e 144).
+- **Convocação extra**: a seção **Nova convocação — Cadastro de Reserva** acrescenta `CR-1` sem reprocessar T1/T2/T3, reutilizando os percentuais configurados no cenário, sem percentuais independentes, e apenas candidatos ainda não convocados.
 - **Cenários**: salvar, abrir, duplicar, excluir e comparar no `localStorage` do navegador, sem envio a servidor.
 
 ## 2. Como usar
@@ -26,10 +27,51 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
    - ajuste os percentuais padrão **75% ampla / 20% negros / 5% PcD**, se desejar;
    - confira o **Plano calculado** antes de gerar.
 5. Clique em **Gerar simulação**. As convocações anteriores do cenário são recalculadas com a configuração atual.
-6. Em **Resultados por turma**, alterne entre o acumulado e cada turma; a coluna **Pos. modalidade** mostra `posição/total` da modalidade efetiva, sem substituir a classificação geral. A coluna **Situação** distingue `Ampla — negro aprovado pela ampla` de `Negro — vaga reservada`; o filtro **Negros** inclui ambos. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para ver classificação geral, posição na lista negra, modalidade efetiva e se a vaga reservada foi consumida.
-7. Em **Cenários**, selecione pelo menos dois cenários e compare. Use **Salvar**, **Novo**, **Duplicar**, **Abrir** e **Excluir** conforme necessário.
+6. Para acrescentar uma convocação de cadastro de reserva, use a seção **Nova convocação — Cadastro de Reserva**: informe AD, NEG e PCD, confira o total calculado e clique em **Adicionar CR-1**. As convocações imediatas não são recalculadas; **Remover CR-1** desfaz apenas essa convocação. Ao adicionar, a visão **Todas as turmas (acumulado)** é aberta por padrão; **Imediatas (sem CR)** e **CR-1** continuam disponíveis.
+7. Em **Resultados por turma**, alterne entre o acumulado, **Imediatas (sem CR)** e cada turma; os filtros de modalidade e turma são reaplicados e apenas uma opção de visualização fica destacada. A coluna **Pos. modalidade** mostra `posição/total` da modalidade efetiva, sem substituir a classificação geral. A coluna **Situação** distingue `Ampla — negro aprovado pela ampla` de `Negro — vaga reservada`; o filtro **Negros** inclui ambos. Em **Saldos**, veja o controle por modalidade. Em **Auditoria**, busque nome, pedido ou classificação para ver classificação geral, posição na lista negra, modalidade efetiva e se a vaga reservada foi consumida, sem alterar as posições já salvas.
+8. Em **Cenários**, selecione pelo menos dois cenários e compare. Use **Salvar**, **Novo**, **Duplicar**, **Abrir** e **Excluir** conforme necessário.
 
-### 2.1 Modo A
+### 2.1 Como funciona o critério de convocação?
+
+Esta seção explica, em linguagem simples, o que o simulador faz. A distribuição **75% / 20% / 5% é a configuração de referência**, não uma regra universal: sempre que você alterar os percentuais na configuração, o simulador passa a usar os novos valores.
+
+#### Critério de distribuição das vagas
+
+- **75% — Ampla Concorrência (AD)**
+- **20% — Candidatos Negros (NEG)**
+- **5% — Pessoas com Deficiência (PCD)**
+
+Exemplos na configuração de referência:
+
+| Total de vagas | AD — 75% | NEG — 20% | PCD — 5% |
+|---:|---:|---:|---:|
+| 100 | 75 | 20 | 5 |
+| 20 | 15 | 4 | 1 |
+
+#### Como funciona a classificação
+
+1. Os candidatos são considerados conforme a classificação geral, da maior para a menor nota, respeitando os critérios de desempate.
+2. A alocação observa as modalidades e prioridades previstas nas regras do simulador.
+3. Candidatos negros e PcD que alcançam classificação suficiente para aprovação pela ampla concorrência são convocados pela ampla, sem consumir vagas reservadas.
+4. As vagas reservadas são destinadas aos próximos candidatos elegíveis de cada modalidade.
+5. Quando não existem candidatos suficientes em uma modalidade, o sistema aplica as regras de remanejamento já existentes e informa eventuais vagas não preenchidas.
+
+#### Percentuais e arredondamentos
+
+- Os percentuais utilizados são os definidos na configuração atual do cenário; 75% / 20% / 5% é apenas a configuração de referência.
+- Nas distribuições proporcionais do Modo B, nos rateios entre turmas e na CR-1, NEG e PCD são calculados com arredondamento comercial. No Modo A, NEG e PCD partem dos respectivos saldos reais após a T1 oficial.
+- No Modo B livre e na CR-1, a ampla recebe o quantitativo residual, garantindo que a soma das modalidades corresponda ao total de vagas. No Modo B legado, a ampla informada serve de referência para calcular NEG e PCD. No Modo A, a ampla respeita o saldo disponível após a T1 oficial.
+- Na configuração de referência, os percentuais são 75% / 20% / 5%; em uma configuração diferente, valem os percentuais efetivamente configurados.
+- A convocação extra CR-1 reutiliza os percentuais configurados no cenário e não possui percentuais independentes, sem alterar T1, T2 ou T3.
+
+#### Modo A e Modo B
+
+- **Modo A:** mantém a alocação histórica por turma.
+- **Modo B:** realiza a alocação global e divide os candidatos entre as turmas, preservando a continuidade da classificação.
+
+A mesma explicação está disponível na aba **Critério de convocação** do simulador, acessível pelo menu superior ou pelo botão **Entender o critério** na configuração.
+
+### 2.2 Modo A
 
 A T1 oficial é copiada integralmente: pedido, nome, nota, classificação geral, bloco publicado e, sobretudo, a modalidade efetiva indicada na coluna `VAGA` (`AD`, `NEG` ou `PCD`). Nenhum candidato da T1 é recalculado ou realocado. Ela aparece no histórico como **T1 oficial**, separada das turmas simuladas.
 
@@ -44,7 +86,7 @@ A contagem de turmas é **adicional à T1**:
 
 O padrão da quantidade de ampla no Modo A é o saldo de vagas de ampla após a T1 oficial. Nesse modo, **negros e PcD não são derivados da ampla**: cada modalidade usa seu próprio saldo real. Os percentuais repartem as turmas intermediárias; a última completa os saldos. Em Fortaleza, com `199/87/19` restantes e duas turmas, T2 fica com `114/30/8` (152) e T3 com `85/57/11` (153), fechando as 680 vagas.
 
-### 2.2 Modo B
+### 2.3 Modo B
 
 A simulação começa na **T1 simulada** pela classificação geral. A T1 oficial publicada **não** é considerada preenchida: nenhum candidato é marcado como já convocado e nenhuma posição publicada dela é reutilizada. O limite da geração é o **total de vagas do concurso** informado, repartido pelos percentuais configurados; as vagas oficiais do edital não limitam este modo.
 
@@ -59,6 +101,14 @@ Exemplos com os percentuais padrão 75% / 20% / 5%:
 
 Com `totalVagas = 680` e 75/20/5, o modo B reproduz as vagas publicadas (`510/136/34`) a partir da classificação geral. Com `totalVagas = 0`, o campo legado **Convocados da AMPLA (legado)** volta a definir o plano, preservando cenários salvos.
 
+### 2.4 Nova convocação — Cadastro de Reserva (CR-1)
+
+A CR-1 é uma convocação **adicional**, identificada separadamente de T1/T2/T3. O usuário informa as vagas solicitadas em `AD`, `NEG` e `PCD`; o total é a soma dos três campos. A distribuição efetiva é recalculada com `distribuirSegmentos(total, percentuais, 'comercial')`, usando **os percentuais configurados no cenário** — a CR não possui percentuais independentes. Se os números digitados divergirem da distribuição exigida, eles são ajustados e o aviso aparece no resumo.
+
+A seleção parte da classificação completa, mas descarta todos os pedidos já convocados nas vagas imediatas (inclusive a T1 oficial no Modo A) e os desistentes. Vale a mesma ordem `AD → NEG → PCD` e a mesma elegibilidade das turmas anteriores; um negro ou PcD aprovado pela ampla continua na ampla e não consome reserva. Se faltarem candidatos elegíveis em uma modalidade, o saldo não preenchido é informado por modalidade e a vaga só reverte para a ampla pela regra já existente dos itens 71/76.
+
+A CR não altera as convocações imediatas: rótulos, pedidos, modalidades, posições e justificativas de T1/T2/T3 permanecem exatamente como foram gerados. Em **Resultados**, há uma seção própria com pedido, nome, classificação geral, modalidade, submodalidade, posição na modalidade e turma `CR-1`, além do resumo de solicitadas, convocadas, preenchidas, não preenchidas, total, justificativas e remanejamentos. O botão **Imediatas (sem CR)** permite consultar T1/T2/T3 isoladamente. A CR também não reduz o saldo oficial exibido em **Saldos**.
+
 ## 3. Configuração
 
 | Campo | Padrão | Efeito |
@@ -72,6 +122,7 @@ Com `totalVagas = 680` e 75/20/5, o modo B reproduz as vagas publicadas (`510/13
 | `percentuais.negros` | `20` | Reserva do item 72. |
 | `percentuais.pcd` | `5` | Reserva do item 61. |
 | `observacao` | vazio | Texto livre guardado no cenário. |
+| `cadastroReserva` | `0/0/0` | Campos `AD/NEG/PCD` da CR-1, guardados no cenário e **fora** de `config`; não criam percentuais próprios. |
 
 Os três percentuais devem somar 100%. No Modo A e no modo legado, a interface mostra o limite de ampla disponível e avisa quando há limitação pelas vagas restantes. No Modo B livre, o limite é o total informado; a prévia registra o arredondamento comercial e a soma exata das modalidades.
 
@@ -213,6 +264,19 @@ Cada convocado recebe `posição/total` da sua modalidade (`AD`, `NEG` ou `PCD`)
 
 Para candidatos negros há ainda a posição dentro da lista de negros (`posicaoNegraTexto`), ordenada pela classificação geral e com denominador igual ao total de candidatos negros do cadastro. Ela é informação de identidade, não de vaga: um negro aprovado pela ampla mantém a posição da ampla `1/510` e a posição negra `1/189`, sem aparecer como ocupante de vaga reservada.
 
+### 4.9 Convocação CR-1
+
+```
+totalCR          = AD + NEG + PCD informados na seção da CR
+[AD,NEG,PCD]_CR  = distribuirSegmentos(totalCR, percentuais da configuração, 'comercial')
+pool             = classificação geral − já convocados − desistentes
+convocados_CR    = alocar(pool, planoCR)   // mesma ordem e elegibilidade das imediatas
+```
+
+O `tamanho` da CR é o total informado; a soma das cotas é exata. A posição por modalidade na CR continua a numeração das convocações anteriores e o denominador passa a incluir as vagas da CR (por exemplo, ampla `8/11` depois de sete vagas imediatas mais quatro da CR). Os textos de T1/T2/T3 são preservados — inclusive o denominador anterior — porque a CR nunca reescreve convocações imediatas.
+
+`controleAcumulado()` e `vagasRestantes()` excluem a CR do saldo oficial; `resumoCenario()` mantém os convocados da CR no total nominal, mas não soma suas vagas ao total de vagas do edital na comparação. A remoção da CR (`removerConvocacaoCR`) atua somente nas convocações com `tipo === 'CR'`.
+
 ## 5. Persistência e cenários
 
 - `SEAS_SIM_CENARIOS_V1`: array de cenários compactos (sem candidatos duplicados nas turmas).
@@ -258,7 +322,7 @@ node --check test/continuidade.test.js
 node --test
 ```
 
-Resultado verificado: **52 testes, 52 aprovados, 0 falhas**. `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
+Resultado verificado: **67 testes, 67 aprovados, 0 falhas** (incluindo os testes de CR-1 e de interface). `npm.cmd test` executa o mesmo comando; `node --test test` falha no Node 24 desta máquina.
 
 Cobertura: distribuição 510/136/34 e 107/28/7, arredondamento comercial, soma exata, percentuais configuráveis e soma 100%, limites por modalidade, Modo B livre com 100/300/680/1.000 vagas (75/20/5), arredondamento de 307 e 300 com 80/16/4, T1 simulada sem T1 oficial nem duplicados, posições acumuladas por modalidade com denominadores alterados, campo `totalVagas` sem efeito no Modo A (T1 preservada, saldo zero e sem colisões), **negro dentro da ampla / negro na reserva / negro fora das duas classificações nos dois modos**, **62 negras na ampla e 49 na reserva na T1 oficial de Fortaleza**, **posição na lista negra e distinção entre identidade racial e modalidade efetiva**, **igualdade exata entre chamada única e T1+T2 (pedidos, nomes, classificação, modalidade, nota e posição) com dados sintéticos, em Fortaleza e nas três cidades, incluindo os 30 nomes que antes desapareciam, continuidade das posições na T2 e saldos zerados**, **regressão do Modo A contra o comportamento do HEAD (hash golden do cenário sintético, zero remanescentes) e preservação das vagas/T1 oficiais das três cidades**, repartição proporcional no Modo B, rateio por percentual nas intermediárias do Modo A, última turma com saldo exato, itens 61/71/72/72.1/74/76/144/155, desistentes, ausência de duplicados, Modo A com T1 preservada e fechamento de 199/87/19 (T2 114/30/8 + T3 85/57/11 = 680), Modo A com 1 a 4 turmas adicionais nas três cidades, saldos acumulados zerados, serialização/clonagem/comparação, motivos de auditoria, integridade dos textos/tabelas oficiais e ausência total da reserva feminina e das opções antigas.
 

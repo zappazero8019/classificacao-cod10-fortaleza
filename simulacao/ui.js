@@ -181,6 +181,7 @@
       cenario.config = configPadrao(d, cenario.modo);
     }
     cenario.config = E.normalizarConfig(cenario.config || {});
+    cenario.cadastroReserva = E.normalizarVagasCR(cenario.cadastroReserva);
     return cenario;
   }
 
@@ -302,11 +303,13 @@
       '<button type="button" class="sim-btn perigo" data-acao="excluir">Excluir</button>' +
       '</div></div>' +
       '<div class="sim-nav">' +
-      navBtn('config', 'Configuração') + navBtn('resultados', 'Resultados por turma') +
+      navBtn('config', 'Configuração') + navBtn('criterio', 'Critério de convocação') +
+      navBtn('resultados', 'Resultados por turma') +
       navBtn('saldos', 'Saldos') + navBtn('cenarios', 'Cenários') + navBtn('auditoria', 'Auditoria') +
       '</div>' +
       '<div id="sim-status"></div>' +
       '<section class="sim-secao" data-secao="config">' + renderConfigSecao() + '</section>' +
+      '<section class="sim-secao" data-secao="criterio">' + renderExplicacaoConvocacaoSecao() + '</section>' +
       '<section class="sim-secao" data-secao="resultados">' + renderResultadosSecao() + '</section>' +
       '<section class="sim-secao" data-secao="saldos">' + renderSaldosSecao() + '</section>' +
       '<section class="sim-secao" data-secao="cenarios">' + renderCenariosSecao() + '</section>' +
@@ -324,7 +327,10 @@
     if (!panel || !App.cenario) return;
     panel.innerHTML = shellHTML();
     aplicarAba();
+    aplicarFiltroNominal();
     atualizarPreviewConfig();
+    atualizarPreviewCR();
+    atualizarExplicacaoConvocacao();
     renderStatus();
   }
 
@@ -340,10 +346,62 @@
     if (App.aba === 'cenarios') persistirAtivo(true);
   }
 
+  function renderExplicacaoConvocacaoSecao() {
+    var html = '<div class="sim-card destaque"><h3>Como funciona o critério de convocação?</h3>' +
+      '<p class="sim-sub">Explicação simples do que o simulador faz. Os números de referência (75% / 20% / 5%) são apenas o ponto de partida: ' +
+      'o simulador sempre usa os percentuais definidos na configuração atual do cenário.</p>' +
+      '<h4>1. Distribuição das vagas</h4>' +
+      '<p>Na configuração de referência, cada 100 vagas são repartidas assim:</p>' +
+      '<p class="sim-inline"><span class="sim-badge ad">AD — Ampla Concorrência — 75%</span>' +
+      '<span class="sim-badge neg">NEG — Candidatos Negros — 20%</span>' +
+      '<span class="sim-badge pcd">PCD — Pessoas com Deficiência — 5%</span></p>' +
+      '<div class="sim-scroll" style="max-height:none"><table class="sim-tabela"><thead><tr>' +
+      '<th>Total de vagas</th><th class="n">AD — 75%</th><th class="n">NEG — 20%</th><th class="n">PCD — 5%</th>' +
+      '</tr></thead><tbody>' +
+      '<tr><td>100 vagas</td><td class="n">75</td><td class="n">20</td><td class="n">5</td></tr>' +
+      '<tr><td>20 vagas</td><td class="n">15</td><td class="n">4</td><td class="n">1</td></tr>' +
+      '</tbody></table></div>' +
+      '<p class="sim-sub" id="sim-criterio-config-atual"></p>' +
+      '<h4>2. Como a classificação é considerada</h4>' +
+      '<ol>' +
+      '<li>Os candidatos são analisados pela classificação geral, da maior para a menor nota, respeitando os critérios de desempate.</li>' +
+      '<li>A alocação observa as modalidades e prioridades previstas nas regras do simulador.</li>' +
+      '<li>Candidatos negros e PcD com classificação suficiente para aprovação pela ampla são convocados pela ampla, sem consumir vaga reservada.</li>' +
+      '<li>As vagas reservadas são destinadas aos próximos candidatos elegíveis de cada modalidade.</li>' +
+      '<li>Quando falta candidato em uma modalidade, o sistema aplica as regras de remanejamento já existentes e informa as vagas não preenchidas.</li>' +
+      '</ol>' +
+      '<h4>3. Percentuais e arredondamento</h4>' +
+      '<ul>' +
+      '<li>Os percentuais vêm da configuração atual do cenário; 75% / 20% / 5% é apenas a configuração de referência.</li>' +
+      '<li>Nas distribuições proporcionais do Modo B, nos rateios entre turmas e na CR-1, NEG e PCD usam arredondamento comercial. No Modo A, NEG e PCD partem dos respectivos saldos reais após a T1 oficial.</li>' +
+      '<li>No Modo B livre e na CR-1, a ampla fica com o resíduo e a soma das três modalidades é exatamente o total de vagas. No Modo B legado, a ampla informada serve de referência para calcular NEG e PCD. No Modo A, a ampla respeita o saldo disponível após a T1 oficial.</li>' +
+      '<li>A convocação extra CR-1 reutiliza os percentuais configurados no cenário e não possui percentuais independentes, sem recalcular T1, T2 ou T3.</li>' +
+      '</ul>' +
+      '<h4>4. Modo A e Modo B</h4>' +
+      '<ul>' +
+      '<li><b>Modo A:</b> mantém a alocação histórica por turma, preservando a T1 oficial.</li>' +
+      '<li><b>Modo B:</b> faz a alocação global e divide os candidatos entre as turmas, preservando a continuidade da classificação.</li>' +
+      '</ul>' +
+      alerta('info', 'Convocação extra CR-1',
+        'A CR-1 é adicional: reutiliza os percentuais configurados no cenário, sem percentuais independentes, e não altera as convocações imediatas.') +
+      '</div>';
+    return html;
+  }
+
+  function atualizarExplicacaoConvocacao() {
+    var box = document.getElementById('sim-criterio-config-atual');
+    if (!box || !App.cenario) return;
+    var cfg = E.normalizarConfig(App.cenario.config);
+    box.textContent = 'Configuração atual deste cenário: AD ' + pct(cfg.percentuais.ampla) +
+      ' · NEG ' + pct(cfg.percentuais.negros) + ' · PCD ' + pct(cfg.percentuais.pcd) +
+      '. Se você alterou os percentuais, estes são os valores efetivamente usados.';
+  }
+
   function renderConfigSecao() {
     var c = App.cenario;
     var d = cidadeAtual();
     var cfg = c.config;
+    var cr = c.cadastroReserva || E.normalizarVagasCR();
     var limites = limitesDisponiveis(d, c.modo);
     var t1 = contarT1(d);
     var dicaTurmas = c.modo === 'A'
@@ -376,6 +434,22 @@
       '<div class="sim-inline" style="margin-top:10px">' +
       '<button type="button" class="sim-btn primario" data-acao="gerar">Gerar simulação</button>' +
       '<button type="button" class="sim-btn" data-acao="limpar">Limpar convocações</button>' +
+      '<button type="button" class="sim-btn" data-acao="ir-criterio">Entender o critério</button>' +
+      '</div></div>';
+
+    html += '<div class="sim-card" id="sim-cr-card"><h3>Nova convocação — Cadastro de Reserva</h3>' +
+      '<p class="sim-sub">Convocação adicional <b>CR-1</b>. Informe as vagas solicitadas por modalidade; o total é calculado automaticamente. ' +
+      'A distribuição usa obrigatoriamente os percentuais da configuração atual do cenário (' +
+      pct(cfg.percentuais.ampla) + ' / ' + pct(cfg.percentuais.negros) + ' / ' + pct(cfg.percentuais.pcd) +
+      '), com o mesmo arredondamento comercial. T1, T2 e T3 não são recalculadas.</p>' +
+      '<div class="sim-grid">' +
+      campoNumero('Ampla — AD', 'cadastroReserva.AD', cr.AD, { min: 0, max: 100000, dica: 'Vagas de ampla solicitadas na CR.' }) +
+      campoNumero('Negros — NEG', 'cadastroReserva.NEG', cr.NEG, { min: 0, max: 100000, dica: 'Vagas reservadas a negros solicitadas na CR.' }) +
+      campoNumero('PcD — PCD', 'cadastroReserva.PCD', cr.PCD, { min: 0, max: 100000, dica: 'Vagas reservadas a PcD solicitadas na CR.' }) +
+      '</div><div id="sim-cr-total" class="sim-mini"></div><div id="sim-cr-preview"></div>' +
+      '<div class="sim-inline" style="margin-top:10px">' +
+      '<button type="button" class="sim-btn primario" data-acao="gerar-cr">Adicionar CR-1</button>' +
+      '<button type="button" class="sim-btn" data-acao="remover-cr">Remover CR-1</button>' +
       '</div></div>';
 
     html += '<div class="sim-card"><h3>Base oficial — ' + esc(d.nome) + '</h3>' +
@@ -426,6 +500,28 @@
       (base.avisos.length ? ' · ' + base.avisos.join(' ') : ''));
   }
 
+  function atualizarPreviewCR() {
+    var totalBox = document.getElementById('sim-cr-total');
+    var box = document.getElementById('sim-cr-preview');
+    if (!totalBox || !box || !App.cenario) return;
+    var cr = E.normalizarVagasCR(App.cenario.cadastroReserva);
+    var cfg = E.normalizarConfig(App.cenario.config);
+    var total = cr.AD + cr.NEG + cr.PCD;
+    totalBox.innerHTML = '<b>Total solicitado: ' + fmt(total) + '</b>';
+    if (!total) {
+      box.innerHTML = alerta('info', 'CR-1', 'Informe ao menos uma vaga para calcular a distribuição.');
+      return;
+    }
+    var partes = E.distribuirSegmentos(total, cfg.percentuais, 'comercial');
+    var texto = 'Com os percentuais da configuração (' + pct(cfg.percentuais.ampla) + ' / ' +
+      pct(cfg.percentuais.negros) + ' / ' + pct(cfg.percentuais.pcd) + '), a CR ficará com AD ' + fmt(partes[0]) +
+      ' · NEG ' + fmt(partes[1]) + ' · PCD ' + fmt(partes[2]) + ' (soma exata: ' + fmt(total) + ').';
+    if (partes[0] !== cr.AD || partes[1] !== cr.NEG || partes[2] !== cr.PCD) {
+      texto += ' Os valores informados serão ajustados a essa distribuição para preservar os percentuais.';
+    }
+    box.innerHTML = alerta('ok', 'Distribuição da CR-1', texto);
+  }
+
   function renderResultadosSecao() {
     var c = App.cenario;
     var d = cidadeAtual();
@@ -438,18 +534,27 @@
       vagasOficiais: d.vagas, candidatos: d.candidatos, convocacoes: c.convocacoes
     });
     var duplicados = encontrarDuplicados(c);
+    var convCR = (c.convocacoes || []).filter(function (conv) { return conv.tipo === 'CR'; });
+    var temCR = convCR.length > 0;
     var html = '<div class="sim-card"><h3>Visão consolidada</h3><div class="sim-kpis">' +
-      kpi('Convocados', fmt(acum.totais.t1 + acum.totais.simuladas),
-        c.modo === 'A' ? 'T1 oficial + simuladas' : 'todas as turmas simuladas') +
-      kpi('Simuladas', fmt(acum.totais.simuladas), c.convocacoes.length + ' convocação(ões)') +
+      kpi('Convocados', fmt(acum.totais.t1 + acum.totais.simuladas + acum.totais.cr),
+        c.modo === 'A' ? 'T1 oficial + simuladas + CR' : 'todas as turmas + CR') +
+      kpi('Simuladas', fmt(acum.totais.simuladas),
+        (c.convocacoes.length - convCR.length) + ' convocação(ões) imediata(s)') +
+      (temCR ? kpi('CR-1', fmt(acum.totais.cr), 'convocação adicional') : '') +
       kpi('Saldo de vagas', fmt(acum.totais.saldo), 'limite oficial por modalidade') +
       kpi('Duplicidades', fmt(duplicados.length), duplicados.length ? 'revisar resultados' : 'nenhuma') +
       '</div>' + (duplicados.length
         ? alerta('erro', 'Duplicidades detectadas', 'Pedidos repetidos: ' + duplicados.join(', '))
         : '') + renderControle(acum) + '</div>';
 
-    var posicoes = E.aplicarPosicoesPorSegmento(c, { vagasOficiais: d.vagas, candidatos: d.candidatos });
+    // Com CR, o recálculo de posições é limitado à própria CR: T1/T2/T3
+    // permanecem com os textos já gerados, consultáveis independentemente.
+    var posicoes = E.aplicarPosicoesPorSegmento(c, {
+      vagasOficiais: d.vagas, candidatos: d.candidatos, preservarConvocacoes: temCR
+    });
     html += '<div class="sim-card"><h3>Histórico e turmas</h3>' + renderHistorico(c) + '</div>';
+    if (temCR) html += renderSecaoCR(convCR[0], posicoes);
     html += renderConvocados(c, posicoes);
     html += '<div class="sim-card"><h3>Não convocados</h3>' + renderNaoConvocados(c, d) + '</div>';
     html += '<div class="sim-card"><h3>Desistentes</h3>' + renderDesistentes(d) + '</div>';
@@ -467,6 +572,58 @@
       });
     });
     return duplicados;
+  }
+
+  function renderSecaoCR(conv, posicoes) {
+    var r = conv.resumo || {};
+    var solicitadas = r.solicitadas || conv.solicitadas || { AD: 0, NEG: 0, PCD: 0 };
+    var totalSolicitado = solicitadas.AD + solicitadas.NEG + solicitadas.PCD;
+    var alocados = (conv.alocados || []).slice().sort(function (a, b) {
+      return (a.classGeral - b.classGeral) || (a.ordem - b.ordem);
+    });
+    var html = '<div class="sim-card" id="sim-cr-resultado"><h3>Convocação adicional — CR-1</h3>' +
+      '<p class="sim-sub">Resultado separado. Somente candidatos não convocados nas vagas imediatas entram nesta ' +
+      'convocação; T1, T2 e T3 não são reprocessadas nem alteradas.</p>' +
+      '<div class="sim-kpis">' +
+      kpi('Solicitadas', fmt(totalSolicitado), 'AD ' + fmt(solicitadas.AD) + ' · NEG ' + fmt(solicitadas.NEG) + ' · PCD ' + fmt(solicitadas.PCD)) +
+      kpi('Convocadas', fmt(r.totalConvocados != null ? r.totalConvocados : alocados.length), 'turma CR-1') +
+      kpi('Preenchidas', fmt(r.preenchidas != null ? r.preenchidas : alocados.length), 'por modalidade') +
+      kpi('Não preenchidas', fmt(r.naoPreenchidas || 0), 'saldo não ofertado') +
+      kpi('Total', fmt(alocados.length), 'convocados na CR-1') +
+      '</div>' +
+      '<div class="sim-scroll"><table class="sim-tabela"><thead><tr><th>Modalidade</th>' +
+      '<th class="n">Solicitadas</th><th class="n">Convocadas</th><th class="n">Preenchidas</th>' +
+      '<th class="n">Não preenchidas</th><th class="n">Remanejadas</th></tr></thead><tbody>';
+    (r.porSegmento || []).forEach(function (s) {
+      html += '<tr><td>' + badgeModalidade(s.id) + '</td><td class="n">' + fmt(s.solicitadas) +
+        '</td><td class="n">' + fmt(s.convocadas) + '</td><td class="n">' + fmt(s.preenchidas) +
+        '</td><td class="n">' + fmt(s.naoPreenchidas != null ? s.naoPreenchidas : s.vagasNaoPreenchidas) +
+        '</td><td class="n">' + fmt(s.remanejadas || 0) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    var justificativas = (r.justificativas || []).concat(conv.avisos || []).filter(function (texto, i, lista) {
+      return lista.indexOf(texto) === i;
+    });
+    if (justificativas.length) {
+      html += alerta('info', 'Justificativas e remanejamentos', justificativas);
+    }
+    html += '<h4>Convocados na CR-1</h4>' +
+      '<div class="sim-scroll"><table class="sim-tabela"><thead><tr>' +
+      '<th class="n">Pedido</th><th>Nome</th><th class="n">Classificação geral</th>' +
+      '<th>Modalidade</th><th>Submodalidade</th><th class="n">Pos. modalidade</th>' +
+      '<th>Turma</th><th>Auditoria</th></tr></thead><tbody>';
+    alocados.forEach(function (a) {
+      html += '<tr><td class="n">' + esc(a.pedido) + '</td><td class="nome">' + esc(a.nome) + '</td>' +
+        '<td class="n">' + fmt(a.classGeral) + '</td><td>' + badgeModalidade(a.modalidade) + '</td>' +
+        '<td>' + badgeSub(a.submodalidade) + '</td><td class="n">' +
+        esc(posicaoModalidadeTexto(a, posicoes)) + '</td><td>' +
+        esc(a.turmaRotulo || 'CR-1') + '</td><td><details><summary>Ver motivo</summary><div>' +
+        esc(a.justificativa || '—') + '</div></details></td></tr>';
+    });
+    if (!alocados.length) {
+      html += '<tr><td colspan="8" class="sim-vazio">Nenhum candidato convocado na CR-1.</td></tr>';
+    }
+    return html + '</tbody></table></div></div>';
   }
 
   function renderControle(acum) {
@@ -491,16 +648,25 @@
     c.convocacoes.forEach(function (conv, i) {
       var r = conv.resumo && conv.resumo.porModalidade || {};
       var oficial = conv.tipo === 'T1_OFICIAL';
-      var ativo = (App.convSelecionada === 'acumulado' && i === c.convocacoes.length - 1) ||
-        App.convSelecionada === i;
+      var ehCR = conv.tipo === 'CR';
+      // Apenas a opção efetivamente selecionada recebe destaque; o modo
+      // acumulado tem seu próprio botão no final da lista.
+      var ativo = typeof App.convSelecionada === 'number'
+        ? App.convSelecionada === i
+        : String(App.convSelecionada) === String(i);
       html += '<div class="sim-linha"><div class="quem"><b>' +
         '<button type="button" class="sim-btn pequeno' + (ativo ? ' primario' : '') +
         '" data-acao="ver-conv" data-conv="' + i + '">' + esc(conv.rotulo || conv.nome || ('T' + (i + 1))) +
         '</button> ' + esc(conv.nome || conv.rotulo) + ' ' +
-        '<span class="sim-badge ' + (oficial ? 'oficial' : 'ok') + '">' + (oficial ? 'Oficial' : 'Simulada') + '</span>' +
+        '<span class="sim-badge ' + (oficial ? 'oficial' : ehCR ? 'rem' : 'ok') + '">' +
+        (oficial ? 'Oficial' : ehCR ? 'CR-1' : 'Simulada') + '</span>' +
         '</b><span>' + fmt((conv.alocados || []).length) + ' convocados · ' +
         fmt(r.AD || 0) + ' ampla / ' + fmt(r.NEG || 0) + ' negros / ' + fmt(r.PCD || 0) + ' PcD</span></div></div>';
     });
+    html += '<div class="sim-linha"><div class="quem"><b>' +
+      '<button type="button" class="sim-btn pequeno' + (App.convSelecionada === 'imediatas' ? ' primario' : '') +
+      '" data-acao="ver-conv" data-conv="imediatas">Imediatas (sem CR)</button></b>' +
+      '<span>T1/T2/T3 consultáveis sem a convocação adicional.</span></div></div>';
     html += '<div class="sim-linha"><div class="quem"><b>' +
       '<button type="button" class="sim-btn pequeno' + (App.convSelecionada === 'acumulado' ? ' primario' : '') +
       '" data-acao="ver-conv" data-conv="acumulado">Todas as turmas (acumulado)</button></b></div></div>';
@@ -508,11 +674,21 @@
   }
 
   function listaSelecionada(c) {
-    if (App.convSelecionada === 'acumulado') {
-      var mapa = E.agregarAlocados(c);
-      return Object.keys(mapa).map(function (k) { return mapa[k]; }).sort(function (a, b) {
+    function ordenar(lista) {
+      return lista.slice().sort(function (a, b) {
         return (a.classGeral - b.classGeral) || (a.ordem - b.ordem);
       });
+    }
+    if (App.convSelecionada === 'acumulado') {
+      var mapa = E.agregarAlocados(c);
+      return ordenar(Object.keys(mapa).map(function (k) { return mapa[k]; }));
+    }
+    if (App.convSelecionada === 'imediatas') {
+      var imediatas = [];
+      (c.convocacoes || []).forEach(function (conv) {
+        if (conv.tipo !== 'CR') imediatas = imediatas.concat(conv.alocados || []);
+      });
+      return ordenar(imediatas);
     }
     var idx = Number(App.convSelecionada);
     var conv = c.convocacoes[idx];
@@ -547,7 +723,9 @@
     });
     var rotulo = App.convSelecionada === 'acumulado'
       ? 'Todas as turmas'
-      : (c.convocacoes[Number(App.convSelecionada)] || {}).nome || 'Turma';
+      : App.convSelecionada === 'imediatas'
+        ? 'Imediatas (sem CR)'
+        : (c.convocacoes[Number(App.convSelecionada)] || {}).nome || 'Turma';
     var html = '<div class="sim-card"><h3>Convocados — ' + esc(rotulo) + '</h3>' +
       '<p class="sim-sub">Negro dentro das vagas de ampla é convocado pela ampla e continua identificado como negro, sem consumir vaga reservada (itens 74 e 144). A coluna Pos. modalidade é a posição na modalidade efetiva.</p>' +
       '<div class="sim-inline" style="margin-bottom:6px">' +
@@ -639,7 +817,7 @@
     var restantes = E.vagasRestantes(d.vagas, c.convocacoes);
     var html = '<div class="sim-card"><h3>Saldo de vagas por modalidade</h3>' +
       '<p class="sim-sub">Saldo = total previsto no edital − convocados na T1 (quando aplicável) − convocados nas turmas simuladas. ' +
-      'O limite oficial de cada modalidade é respeitado; arredondamentos nunca criam vagas extras. ' +
+      'A CR-1 é adicional e não reduz esse saldo. O limite oficial de cada modalidade é respeitado; arredondamentos nunca criam vagas extras. ' +
       'Negro convocado pela ampla não é descontado da reserva de negros (itens 74 e 144).</p>' +
       '<div class="sim-kpis">' +
       kpi('Disponível para gerar', fmt(limites.total), 'limite da configuração atual') +
@@ -659,6 +837,19 @@
       html += '</tbody></table></div>';
     }
     html += '</div>';
+
+    if (acum.porCR.length) {
+      html += '<div class="sim-card"><h3>Convocação adicional — CR-1</h3>' +
+        '<p class="sim-mini">Fora do saldo oficial; soma apenas as convocações extras.</p>' +
+        '<div class="sim-scroll"><table class="sim-tabela"><thead><tr><th>Turma</th><th class="n">Ampla</th>' +
+        '<th class="n">Negros</th><th class="n">PcD</th><th class="n">Total</th></tr></thead><tbody>';
+      acum.porCR.forEach(function (t) {
+        html += '<tr><td>' + esc(t.rotulo) + '</td><td class="n">' + fmt(t.AD) + '</td><td class="n">' +
+          fmt(t.NEG) + '</td><td class="n">' + fmt(t.PCD) + '</td><td class="n"><b>' + fmt(t.total) +
+          '</b></td></tr>';
+      });
+      html += '</tbody></table></div></div>';
+    }
     return html;
   }
 
@@ -748,7 +939,19 @@
       return html + '</div>';
     }
     var d = cidadeAtual();
-    var posicoes = E.posicoesPorSegmento(App.cenario, d.candidatos, { vagasOficiais: d.vagas });
+    // A auditoria não muta o cenário: os convocados usam os textos já salvos
+    // (inclusive nas imediatas) e os não convocados usam os denominadores das
+    // turmas imediatas, sem incluir a vaga adicional da CR.
+    var cenarioImediato = {
+      convocacoes: (App.cenario.convocacoes || []).filter(function (conv) {
+        return conv && conv.tipo !== 'CR';
+      }),
+      config: App.cenario.config
+    };
+    var posicoes = E.posicoesPorSegmento(cenarioImediato, d.candidatos, {
+      vagasOficiais: d.vagas,
+      config: App.cenario.config
+    });
     achados.slice(0, 10).forEach(function (cand) {
       html += renderCandidatoAuditoria(cand, posicoes);
     });
@@ -838,7 +1041,15 @@
     if (!campo || campo === 'modo') return;
     var valor = input.type === 'number' ? parseFloat(String(input.value).replace(',', '.')) : input.value;
     if (input.type === 'number' && !isFinite(valor)) valor = 0;
-    setPath(App.cenario.config, campo, valor);
+    if (campo.indexOf('cadastroReserva.') === 0) {
+      var segmento = campo.split('.')[1];
+      if (segmento) {
+        App.cenario.cadastroReserva = App.cenario.cadastroReserva || E.normalizarVagasCR();
+        App.cenario.cadastroReserva[segmento] = Math.max(0, Math.round(valor));
+      }
+    } else {
+      setPath(App.cenario.config, campo, valor);
+    }
     marcarAlterado();
   }
 
@@ -860,6 +1071,7 @@
       toast(validacao.erros.join(' '), 'erro');
       return;
     }
+    var crRemovida = E.removerConvocacaoCR(c);
     c.convocacoes = [];
     if (cfg.modo === 'A') {
       var t1 = E.criarConvocacaoT1(d.candidatos, { cidade: d.id, planoOficial: d.vagas });
@@ -878,7 +1090,48 @@
     App.aba = 'resultados';
     persistirAtivo();
     render();
-    toast('Simulação gerada: ' + resultado.convocacoes.length + ' turma(s) simulada(s).', 'ok');
+    toast('Simulação gerada: ' + resultado.convocacoes.length + ' turma(s) simulada(s).' +
+      (crRemovida.length ? ' CR-1 removida; adicione-a novamente se desejar.' : ''), 'ok');
+  }
+
+  function gerarCR() {
+    sincronizarFormulario();
+    var c = App.cenario;
+    var d = cidadeAtual();
+    var cfg = E.normalizarConfig(c.config);
+    var validacao = E.validarConfig(cfg);
+    if (!validacao.ok) {
+      toast(validacao.erros.join(' '), 'erro');
+      return;
+    }
+    var cr = E.normalizarVagasCR(c.cadastroReserva);
+    if (cr.AD + cr.NEG + cr.PCD <= 0) {
+      toast('Informe ao menos uma vaga de AD, NEG ou PCD para a CR-1.', 'erro');
+      return;
+    }
+    var jaExiste = (c.convocacoes || []).some(function (conv) { return conv.tipo === 'CR'; });
+    if (jaExiste && !window.confirm('Substituir a CR-1 existente? As convocações imediatas serão preservadas.')) return;
+    E.removerConvocacaoCR(c);
+
+    var resultado;
+    try {
+      resultado = E.gerarConvocacaoCR(d.candidatos, cfg, {
+        cenario: c,
+        vagas: cr,
+        vagasOficiais: d.vagas
+      });
+    } catch (e) {
+      toast(e && e.message ? e.message : 'Não foi possível gerar a CR-1.', 'erro');
+      return;
+    }
+    var conv = E.adicionarConvocacao(c, resultado, { nome: 'CR-1' });
+    // A CR é acréscimo: mostre o acumulado por padrão, sem esconder T1/T2/T3.
+    App.convSelecionada = 'acumulado';
+    App.comparacao = null;
+    App.aba = 'resultados';
+    persistirAtivo();
+    render();
+    toast('CR-1 adicionada: ' + (conv.alocados || []).length + ' convocado(s). T1/T2/T3 preservadas.', 'ok');
   }
 
   function executarAcao(acao, alvo) {
@@ -924,6 +1177,23 @@
       case 'gerar':
         gerar();
         break;
+      case 'gerar-cr':
+        gerarCR();
+        break;
+      case 'remover-cr':
+        var removidas = E.removerConvocacaoCR(c);
+        if (!removidas.length) {
+          toast('Não há CR-1 para remover.', 'info');
+          break;
+        }
+        if (App.convSelecionada === c.convocacoes.length ||
+            (typeof App.convSelecionada === 'number' && !c.convocacoes[App.convSelecionada])) {
+          App.convSelecionada = 'acumulado';
+        }
+        persistirAtivo();
+        render();
+        toast('CR-1 removida; convocações imediatas preservadas.', 'ok');
+        break;
       case 'limpar':
         if (c.convocacoes.length && !window.confirm('Remover todas as convocações deste cenário?')) return;
         c.convocacoes = [];
@@ -936,12 +1206,16 @@
         break;
       case 'ver-conv':
         var raw = alvo.getAttribute('data-conv');
-        App.convSelecionada = raw === 'acumulado' ? 'acumulado' : Number(raw);
+        App.convSelecionada = raw === 'acumulado' || raw === 'imediatas' ? raw : Number(raw);
         App.aba = 'resultados';
         render();
         break;
       case 'ir-config':
         App.aba = 'config';
+        aplicarAba();
+        break;
+      case 'ir-criterio':
+        App.aba = 'criterio';
         aplicarAba();
         break;
       case 'comparar':
@@ -1003,6 +1277,8 @@
     if (!campo) return;
     aplicarCampo(t);
     atualizarPreviewConfig();
+    atualizarPreviewCR();
+    atualizarExplicacaoConvocacao();
     renderStatus();
   }
 
@@ -1014,6 +1290,8 @@
     if (campo) {
       aplicarCampo(t);
       atualizarPreviewConfig();
+      atualizarPreviewCR();
+      atualizarExplicacaoConvocacao();
       renderStatus();
       return;
     }
@@ -1051,8 +1329,13 @@
   function aplicarFiltroNominal() {
     var tabela = document.getElementById('sim-tabela-convocados');
     if (!tabela) return;
-    App.filtros.modalidade = (document.getElementById('sim-filtro-mod') || {}).value || App.filtros.modalidade;
-    App.filtros.turma = (document.getElementById('sim-filtro-turma') || {}).value || App.filtros.turma;
+    // A tabela é recriada ao trocar de visão: sincronize o estado com o que o
+    // navegador realmente selecionou. Se a turma filtrada não existir na nova
+    // visão (ex.: CR-1 em "Imediatas"), o seletor volta para "Todas".
+    var selMod = document.getElementById('sim-filtro-mod');
+    var selTurma = document.getElementById('sim-filtro-turma');
+    if (selMod) App.filtros.modalidade = selMod.value || '';
+    if (selTurma) App.filtros.turma = selTurma.value || '';
     var busca = norm(App.filtros.busca);
     tabela.querySelectorAll('tbody tr[data-busca]').forEach(function (tr) {
       var okMod = !App.filtros.modalidade ||
