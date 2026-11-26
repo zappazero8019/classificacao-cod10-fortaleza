@@ -165,6 +165,9 @@
       modo: config.modo === 'A' ? 'A' : 'B',
       quantidadeTurmas: inteiro(config.quantidadeTurmas != null ? config.quantidadeTurmas : config.turmas, 1),
       quantidadeAmpla: inteiro(config.quantidadeAmpla != null ? config.quantidadeAmpla : config.ampla, 0),
+      // Modo B (livre): total informado pelo usuário. Zero mantém o comportamento
+      // legado, em que a ampla informada definia o plano.
+      totalVagas: inteiro(config.totalVagas != null ? config.totalVagas : config.vagasTotais, 0),
       percentuais: {
         ampla: numero(p.ampla != null ? p.ampla : 75, 75),
         negros: numero(p.negros != null ? p.negros : 20, 20),
@@ -182,16 +185,26 @@
       erros.push('A quantidade de turmas simuladas deve estar entre 1 e 99.');
     }
     if (cfg.quantidadeAmpla < 0) erros.push('A quantidade de convocados da ampla não pode ser negativa.');
-    if (cfg.quantidadeAmpla === 0) avisos.push('Informe a quantidade de convocados da ampla para gerar a simulação.');
+    if (cfg.totalVagas < 0) erros.push('O total de vagas do concurso não pode ser negativo.');
+    if (cfg.modo === 'B' && cfg.totalVagas === 0 && cfg.quantidadeAmpla === 0) {
+      avisos.push('Informe o total de vagas do concurso (ou a ampla, no modo legado) para gerar a simulação.');
+    }
+    if (cfg.modo === 'A' && cfg.quantidadeAmpla === 0) {
+      avisos.push('Informe a quantidade de convocados da ampla para gerar a simulação.');
+    }
     return { ok: erros.length === 0, erros: erros, avisos: avisos, config: cfg };
   }
 
   /**
-   * Converte a quantidade informada de convocados da ampla nas contagens das
-   * modalidades reservadas. Nunca cria vagas além dos limites disponíveis.
+   * Modo B. Com `totalVagas` informado, o total é repartido pelos percentuais
+   * com o mesmo critério oficial usado nas demais distribuições: arredondamento
+   * comercial para negros e PcD, com a ampla absorvendo o resíduo. Assim
+   * AD + NEG + PCD é sempre exatamente o total informado, sem vaga extra.
    *
-   *   NEG = arredondamentoComercial(AMPLA × %negros / %ampla)
-   *   PCD = arredondamentoComercial(AMPLA × %pcd   / %ampla)
+   * Sem `totalVagas`, mantém-se o comportamento legado em que a ampla informada
+   * definia as reservas — necessário para cenários salvos anteriormente.
+   *
+   *   [AD,NEG,PCD] = distribuirSegmentos(TOTAL, percentuais, 'comercial')
    */
   function calcularVagasPorModalidade(config, opcoes) {
     var cfg = normalizarConfig(config);
@@ -208,14 +221,32 @@
       return Math.max(0, inteiro(valor, 0));
     }
     var maxAD = limite(disp.AD), maxNEG = limite(disp.NEG), maxPCD = limite(disp.PCD);
-    var pedidoAD = Math.max(0, cfg.quantidadeAmpla);
+    var usarTotal = cfg.totalVagas > 0;
+    var pedidoAD;
+    var negBruto;
+    var pcdBruto;
+    if (usarTotal) {
+      var partes = distribuirSegmentos(cfg.totalVagas, p, 'comercial');
+      pedidoAD = partes[0];
+      negBruto = partes[1];
+      pcdBruto = partes[2];
+    } else {
+      pedidoAD = Math.max(0, cfg.quantidadeAmpla);
+      negBruto = arredondarComercial(pedidoAD * p.negros / p.ampla);
+      pcdBruto = arredondarComercial(pedidoAD * p.pcd / p.ampla);
+    }
     var ampla = Math.min(pedidoAD, maxAD);
-    var negBruto = arredondarComercial(ampla * p.negros / p.ampla);
-    var pcdBruto = arredondarComercial(ampla * p.pcd / p.ampla);
     var neg = Math.min(negBruto, maxNEG);
     var pcd = Math.min(pcdBruto, maxPCD);
+    var total = ampla + neg + pcd;
 
     var avisos = validacao.avisos.slice();
+    if (usarTotal) {
+      avisos.push('Modo B livre: ' + cfg.totalVagas + ' vagas repartidas por ' +
+        p.ampla + '%/' + p.negros + '%/' + p.pcd + '% com arredondamento comercial; ' +
+        'a ampla absorve o resíduo e a soma das modalidades é exata' +
+        (total === cfg.totalVagas ? '.' : ', limitada a ' + total + ' pelos limites disponíveis.'));
+    }
     if (ampla < pedidoAD) {
       avisos.push('A quantidade de ampla foi limitada a ' + ampla + ' para respeitar as vagas disponíveis da ampla (' + maxAD + ').');
     }
@@ -228,9 +259,13 @@
 
     return {
       AD: ampla, NEG: neg, PCD: pcd,
-      total: ampla + neg + pcd,
+      total: total,
       percentuais: p,
       config: cfg,
+      totalVagasInformado: usarTotal ? cfg.totalVagas : 0,
+      origem: usarTotal ? 'total' : 'ampla',
+      objetivo: usarTotal ? cfg.totalVagas : total,
+      brutos: { AD: pedidoAD, NEG: negBruto, PCD: pcdBruto },
       limites: { AD: maxAD, NEG: maxNEG, PCD: maxPCD },
       avisos: avisos
     };
@@ -386,6 +421,127 @@
     if (segmento === 'NEG') return !!c.eNegro;
     if (segmento === 'PCD') return !!c.ePcD;
     return false;
+  }
+
+  /** Converte o segmento publicado na classificação oficial em modalidade. */
+  function segmentoDaModalidade(c) {
+    var txt = String((c && c.segmento) || '');
+    if (/NEGRO/i.test(txt)) return 'NEG';
+    if (/PCD/i.test(txt)) return 'PCD';
+    return 'AD';
+  }
+
+  /**
+   * Total de vagas de cada modalidade no cenário, usado como denominador da
+   * posição por segmento. No Modo A o total é o do edital (T1 oficial
+   * incluída); no Modo B livre vem do total informado e dos percentuais.
+   * Reservas não preenchidas que revertem para a ampla ampliam o denominador
+   * da ampla, para que as posições permaneçam contínuas.
+   */
+  function totaisVagasPorModalidade(cenario, opcoes) {
+    opcoes = opcoes || {};
+    var convocacoes = (cenario && cenario.convocacoes) || [];
+    var cfg = normalizarConfig((cenario && cenario.config) || opcoes.config || {});
+    var totais = { AD: 0, NEG: 0, PCD: 0 };
+    var oficial = convocacoes.filter(function (conv) { return conv && conv.tipo === 'T1_OFICIAL'; })[0] || null;
+
+    if (oficial && opcoes.vagasOficiais) {
+      ORDEM_MODALIDADES.forEach(function (id) {
+        totais[id] = Math.max(0, inteiro(opcoes.vagasOficiais[id], 0));
+      });
+    } else if (oficial && oficial.plano) {
+      (oficial.plano.segments || []).forEach(function (s) {
+        if (totais[s.id] != null) totais[s.id] = Math.max(0, inteiro(s.vagas, 0));
+      });
+    } else if (cfg.modo === 'B' && cfg.totalVagas > 0) {
+      var partes = distribuirSegmentos(cfg.totalVagas, cfg.percentuais, 'comercial');
+      ORDEM_MODALIDADES.forEach(function (id, i) { totais[id] = partes[i]; });
+    } else {
+      convocacoes.forEach(function (conv) {
+        ((conv && conv.plano && conv.plano.segments) || []).forEach(function (s) {
+          if (totais[s.id] != null) totais[s.id] += Math.max(0, inteiro(s.vagas, 0));
+        });
+      });
+      if (!totais.AD && !totais.NEG && !totais.PCD && opcoes.vagasOficiais) {
+        ORDEM_MODALIDADES.forEach(function (id) {
+          totais[id] = Math.max(0, inteiro(opcoes.vagasOficiais[id], 0));
+        });
+      }
+    }
+
+    var alocadosPorSeg = { AD: 0, NEG: 0, PCD: 0 };
+    convocacoes.forEach(function (conv) {
+      (conv.alocados || []).forEach(function (a) {
+        var seg = a.modalidade || segmentoDaModalidade(a);
+        if (alocadosPorSeg[seg] != null) alocadosPorSeg[seg]++;
+      });
+    });
+    ORDEM_MODALIDADES.forEach(function (seg) {
+      if (alocadosPorSeg[seg] > totais[seg]) totais[seg] = alocadosPorSeg[seg];
+    });
+    return totais;
+  }
+
+  /**
+   * Posição de cada convocado dentro da sua modalidade, acumulando as turmas
+   * do cenário (T1 oficial inclusive). Usa o índice de vaga registrado pelo
+   * motor — ou a posição publicada na T1 oficial — nunca a classificação geral.
+   */
+  function posicoesPorSegmento(cenario, candidatos, opcoes) {
+    opcoes = opcoes || {};
+    var convocacoes = (cenario && cenario.convocacoes) || [];
+    var totais = totaisVagasPorModalidade(cenario, opcoes);
+    var acumulado = { AD: 0, NEG: 0, PCD: 0 };
+    var posicoes = { AD: {}, NEG: {}, PCD: {} };
+
+    convocacoes.forEach(function (conv) {
+      // `vagaIndice` já é a posição dentro da turma; some apenas o total
+      // alocado nas turmas anteriores da mesma modalidade.
+      var inicio = {
+        AD: acumulado.AD, NEG: acumulado.NEG, PCD: acumulado.PCD
+      };
+      var contados = { AD: 0, NEG: 0, PCD: 0 };
+      (conv.alocados || []).forEach(function (a) {
+        var seg = a.modalidade || segmentoDaModalidade(a);
+        if (!MODALIDADES[seg]) return;
+        var oficial = conv && conv.tipo === 'T1_OFICIAL';
+        var partes = String((oficial && a.t1Oficial && a.t1Oficial.posModalidade) || '').split('/');
+        var publicada = parseInt(partes[0], 10);
+        var indice = oficial && publicada > 0 ? publicada : inteiro(a.vagaIndice, 0);
+        var pos = oficial ? indice : inicio[seg] + indice;
+        if (!pos) pos = acumulado[seg] + 1;
+        contados[seg]++;
+        if (pos > totais[seg]) totais[seg] = pos;
+        posicoes[seg][String(a.pedido)] = pos;
+      });
+      ORDEM_MODALIDADES.forEach(function (seg) { acumulado[seg] += contados[seg]; });
+    });
+    return { posicoes: posicoes, totais: totais };
+  }
+
+  function textoPosicaoSegmento(seg, pedido, info) {
+    var total = (info && info.totais && info.totais[seg]) || 0;
+    var pos = (info && info.posicoes && info.posicoes[seg] && info.posicoes[seg][String(pedido)]) || 0;
+    return (pos ? pos : '—') + '/' + total;
+  }
+
+  /** Anexa a posição por segmento aos convocados do cenário (muta o cenário). */
+  function aplicarPosicoesPorSegmento(cenario, opcoes) {
+    var info = posicoesPorSegmento(cenario, null, opcoes);
+    ((cenario && cenario.convocacoes) || []).forEach(function (conv) {
+      (conv.alocados || []).forEach(function (a) {
+        var seg = a.modalidade || segmentoDaModalidade(a);
+        if (!MODALIDADES[seg]) return;
+        a.posicaoSegmento = info.posicoes[seg][String(a.pedido)] || inteiro(a.vagaIndice, 0);
+        a.totalVagasSegmento = info.totais[seg];
+        a.posicaoSegmentoTexto = textoPosicaoSegmento(seg, a.pedido, info);
+        var publicado = String((a.t1Oficial && a.t1Oficial.posModalidade) || '');
+        if (conv.tipo === 'T1_OFICIAL' && /^\d+\/\d+$/.test(publicado)) {
+          a.posicaoSegmentoTexto = publicado;
+        }
+      });
+    });
+    return info;
   }
 
   function textoVaga(seg, indice, total) {
@@ -818,8 +974,11 @@
     if (t1) (t1.alocados || []).forEach(function (a) { ja.push(a.pedido); });
     (opcoes.jaAlocados || []).forEach(function (p) { ja.push(p); });
 
+    // Modo B livre: o total informado substitui as vagas do edital como limite.
+    var livre = cfg.modo === 'B' && cfg.totalVagas > 0;
     var disponiveis;
     if (opcoes.vagasDisponiveis) disponiveis = opcoes.vagasDisponiveis;
+    else if (livre) disponiveis = {};
     else if (t1) disponiveis = vagasRestantes(opcoes.vagasOficiais || {}, [t1]);
     else disponiveis = opcoes.vagasOficiais || {};
 
@@ -854,7 +1013,9 @@
         }),
         origemSegmentos: cfg.modo === 'A'
           ? 'saldo real por modalidade + percentuais nas turmas intermediárias'
-          : 'ampla informada + percentuais',
+          : (cfg.totalVagas > 0
+            ? 'total informado + percentuais (arredondamento comercial)'
+            : 'ampla informada + percentuais'),
         avisos: []
       };
       var r = executarConvocacao(candidatos, cfg, {
@@ -872,6 +1033,11 @@
       r.alocados.forEach(function (a) { ja.push(a.pedido); });
     });
 
+    // Posição por modalidade calculada pelo motor, com o total de vagas do
+    // cenário (inclui a T1 oficial no Modo A). Funciona para T1 simulada ou oficial.
+    var cenarioPosicoes = { convocacoes: (t1 ? [t1] : []).concat(convocacoes), config: cfg };
+    var infoPosicoes = aplicarPosicoesPorSegmento(cenarioPosicoes, opcoes);
+
     return {
       versao: VERSAO,
       modo: cfg.modo,
@@ -880,6 +1046,8 @@
       convocacoes: convocacoes,
       planoBase: base,
       cotas: divisao.turmas.map(function (t) { return t.vagas; }),
+      vagasPorModalidade: infoPosicoes.totais,
+      posicoesPorModalidade: infoPosicoes.posicoes,
       avisos: base.avisos.concat(divisao.avisos)
     };
   }
@@ -1202,6 +1370,11 @@
     distribuirTurmasPorSaldo: distribuirTurmasPorSaldo,
     ordenarCandidatos: ordenarCandidatos,
     candidatoElegivel: candidatoElegivel,
+    segmentoDaModalidade: segmentoDaModalidade,
+    posicoesPorSegmento: posicoesPorSegmento,
+    totaisVagasPorModalidade: totaisVagasPorModalidade,
+    aplicarPosicoesPorSegmento: aplicarPosicoesPorSegmento,
+    textoPosicaoSegmento: textoPosicaoSegmento,
     alocar: alocar,
     dividirTurmas: dividirTurmas,
     executarConvocacao: executarConvocacao,

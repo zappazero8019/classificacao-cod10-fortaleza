@@ -171,6 +171,49 @@ test('modo A com duas turmas adicionais: T2 114/30/8 e T3 85/57/11, total 680', 
   acum.porModalidade.forEach(function (m) { assert.equal(m.saldo, 0); });
 });
 
+test('campo totalVagas do modo B não altera o modo A: T1 preservada, saldo real fechado e sem colisões', function () {
+  const d = DADOS.fortaleza;
+  const t1 = E.criarConvocacaoT1(d.candidatos, {
+    cidade: d.id, planoOficial: { AD: d.vagas.AD, NEG: d.vagas.NEG, PCD: d.vagas.PCD, total: d.totalVagas }
+  });
+  const rest = E.vagasRestantes(d.vagas, [t1]);
+  const snapshot = t1.alocados.map(function (a) {
+    return [a.pedido, a.modalidade, a.classGeral, a.justificativa, a.posModalidade];
+  });
+  const cfg = configOficial(d, {
+    modo: 'A', quantidadeAmpla: rest.AD, quantidadeTurmas: 2, totalVagas: 1000
+  });
+  const sim = E.gerarSimulacao(d.candidatos, cfg, { t1: t1, vagasOficiais: d.vagas });
+
+  assert.deepEqual(t1.alocados.map(function (a) {
+    return [a.pedido, a.modalidade, a.classGeral, a.justificativa, a.posModalidade];
+  }), snapshot, 'T1 oficial não pode ser recalculada pelo campo do modo B');
+  assert.deepEqual([sim.planoBase.AD, sim.planoBase.NEG, sim.planoBase.PCD, sim.planoBase.total],
+    [rest.AD, rest.NEG, rest.PCD, rest.total]);
+  assert.equal(totalAlocados(sim), rest.total);
+  assert.equal(totalAlocados(sim) + t1.alocados.length, d.totalVagas);
+  assert.equal(pedidos(sim).length, totalAlocados(sim));
+
+  const ja = new Set(t1.alocados.map(function (a) { return a.pedido; }));
+  pedidos(sim).forEach(function (p) { assert.equal(ja.has(p), false, 'duplicou ' + p); });
+  assert.deepEqual(sim.vagasPorModalidade, d.vagas);
+
+  const cenario = E.novoCenario({
+    nome: 'A-fortaleza-campo-B', cidade: d.id, modo: 'A',
+    totalCandidatos: d.totalCandidatos, totalDesistentes: d.desistentes.length, config: cfg
+  });
+  E.adicionarConvocacao(cenario, t1, { nome: 'T1 oficial' });
+  sim.convocacoes.forEach(function (conv) { E.adicionarConvocacao(cenario, conv); });
+  const acum = E.controleAcumulado({
+    vagasOficiais: d.vagas, candidatos: d.candidatos, convocacoes: cenario.convocacoes
+  });
+  assert.equal(acum.totais.saldo, 0);
+  acum.porModalidade.forEach(function (m) { assert.equal(m.saldo, 0); });
+
+  const primeiraAmpla = sim.convocacoes[0].alocados.filter(function (a) { return a.modalidade === 'AD'; })[0];
+  assert.match(primeiraAmpla.posicaoSegmentoTexto, new RegExp('^' + (rest.AD ? 510 - rest.AD + 1 : 1) + '/510$'));
+});
+
 test('modo A com 1 a 4 turmas adicionais fecha as vagas em todas as cidades', function () {
   Object.keys(DADOS).forEach(function (id) {
     const d = DADOS[id];

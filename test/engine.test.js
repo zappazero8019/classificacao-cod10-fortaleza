@@ -36,6 +36,21 @@ function config(extras) {
   }, extras || {});
 }
 
+function candidatosPorVagas(vagas) {
+  const arr = [];
+  let classGeral = 1;
+  function add(quantidade, extras) {
+    for (let i = 0; i < quantidade; i++) {
+      const posicao = classGeral++;
+      arr.push(candidato(posicao, posicao, extras));
+    }
+  }
+  add(vagas.AD || 0);
+  add(vagas.NEG || 0, { eNegro: true, segmento: 'Negro' });
+  add(vagas.PCD || 0, { ePcD: true, segmento: 'PcD' });
+  return arr;
+}
+
 function plano(vagas) {
   const total = vagas.AD + vagas.NEG + vagas.PCD;
   return {
@@ -199,6 +214,99 @@ test('a ampla informada define as reservas, respeitando os limites disponíveis'
   });
   assert.deepEqual([limitado.AD, limitado.NEG, limitado.PCD], [50, 10, 2]);
   assert.ok(limitado.avisos.length >= 2);
+});
+
+test('modo B livre reparte 100, 300, 680 e 1.000 vagas com soma exata', function () {
+  const casos = [
+    { total: 100, esperado: [75, 20, 5] },
+    { total: 300, esperado: [225, 60, 15] },
+    { total: 680, esperado: [510, 136, 34] },
+    { total: 1000, esperado: [750, 200, 50] }
+  ];
+  casos.forEach(function (caso) {
+    const planoCalculado = E.calcularVagasPorModalidade(config({
+      totalVagas: caso.total, quantidadeAmpla: 0
+    }));
+    assert.deepEqual([planoCalculado.AD, planoCalculado.NEG, planoCalculado.PCD], caso.esperado);
+    assert.equal(planoCalculado.total, caso.total);
+    assert.equal(planoCalculado.origem, 'total');
+    assert.equal(planoCalculado.totalVagasInformado, caso.total);
+    assert.deepEqual(E.distribuirSegmentos(caso.total, PADRAO, 'comercial'), caso.esperado);
+  });
+
+  const custom = E.calcularVagasPorModalidade(config({
+    totalVagas: 300,
+    percentuais: { ampla: 80, negros: 16, pcd: 4 }
+  }));
+  assert.deepEqual([custom.AD, custom.NEG, custom.PCD],
+    E.distribuirSegmentos(300, { ampla: 80, negros: 16, pcd: 4 }, 'comercial'));
+  assert.equal(custom.total, 300);
+});
+
+test('modo B livre documenta o arredondamento comercial e respeita limites informados', function () {
+  const arredondado = E.calcularVagasPorModalidade(config({ totalVagas: 307 }));
+  assert.deepEqual([arredondado.AD, arredondado.NEG, arredondado.PCD], [231, 61, 15]);
+  assert.equal(arredondado.total, 307);
+  assert.ok(arredondado.avisos.some(function (a) { return /arredondamento comercial/.test(a); }));
+  assert.ok(arredondado.avisos.some(function (a) { return /soma das modalidades é exata/.test(a); }));
+
+  const limitado = E.calcularVagasPorModalidade(config({ totalVagas: 300 }), {
+    vagasDisponiveis: { AD: 50, NEG: 20, PCD: 5 }
+  });
+  assert.deepEqual([limitado.AD, limitado.NEG, limitado.PCD], [50, 20, 5]);
+  assert.equal(limitado.total, 75);
+  assert.equal(limitado.objetivo, 300);
+  assert.ok(limitado.avisos.length >= 4);
+});
+
+test('modo B livre começa na T1 simulada, ignora a T1 oficial e não duplica convocados', function () {
+  const candidatos = candidatosPorVagas({ AD: 225, NEG: 60, PCD: 15 });
+  candidatos[0].t1Oficial = {
+    ordem: 1, bloco: 'AMPLA', vaga: 'AD', posModalidade: '1/1',
+    classGeral: 1, pedido: candidatos[0].pedido
+  };
+  const sim = E.gerarSimulacao(candidatos, config({
+    totalVagas: 300, quantidadeTurmas: 2, quantidadeAmpla: 0
+  }), { vagasOficiais: { AD: 10, NEG: 10, PCD: 10 } });
+
+  assert.deepEqual(sim.convocacoes.map(function (c) { return c.rotulo; }), ['T1', 'T2']);
+  assert.ok(sim.convocacoes.every(function (c) { return c.tipo === 'SIMULADA'; }));
+  assert.ok(sim.convocacoes.every(function (c) { return !/oficial/i.test(c.rotulo); }));
+  assert.deepEqual([sim.planoBase.AD, sim.planoBase.NEG, sim.planoBase.PCD, sim.planoBase.total],
+    [225, 60, 15, 300]);
+  assert.equal(totalAlocados(sim), 300);
+  assert.equal(pedidosUnicos(sim).duplicados, 0);
+  assert.equal(sim.convocacoes[0].alocados.filter(function (a) {
+    return a.modalidade === 'AD';
+  })[0].posicaoSegmentoTexto, '1/225', 'a T1 oficial não pode influenciar as posições do Modo B');
+});
+
+test('posição por modalidade acumula turmas e usa o total configurado, não a classificação geral', function () {
+  const sim = E.gerarSimulacao(candidatosPorVagas({ AD: 75, NEG: 20, PCD: 5 }), config({
+    totalVagas: 100, quantidadeTurmas: 2, quantidadeAmpla: 0
+  }));
+  assert.deepEqual(sim.vagasPorModalidade, { AD: 75, NEG: 20, PCD: 5 });
+
+  function lista(conv, seg) {
+    return conv.alocados.filter(function (a) { return a.modalidade === seg; });
+  }
+  assert.equal(lista(sim.convocacoes[0], 'AD')[0].posicaoSegmentoTexto, '1/75');
+  assert.equal(lista(sim.convocacoes[1], 'AD')[0].posicaoSegmentoTexto, '39/75');
+  assert.equal(lista(sim.convocacoes[1], 'AD').slice(-1)[0].posicaoSegmentoTexto, '75/75');
+  assert.equal(lista(sim.convocacoes[0], 'NEG')[0].posicaoSegmentoTexto, '1/20');
+  assert.equal(lista(sim.convocacoes[1], 'NEG').slice(-1)[0].posicaoSegmentoTexto, '20/20');
+  assert.equal(lista(sim.convocacoes[0], 'PCD')[0].posicaoSegmentoTexto, '1/5');
+  assert.equal(lista(sim.convocacoes[1], 'PCD').slice(-1)[0].posicaoSegmentoTexto, '5/5');
+  assert.equal(lista(sim.convocacoes[0], 'AD')[0].posicaoSegmento, 1);
+
+  const alterado = E.gerarSimulacao(candidatosPorVagas({ AD: 240, NEG: 48, PCD: 12 }), config({
+    totalVagas: 300, quantidadeTurmas: 1, quantidadeAmpla: 0,
+    percentuais: { ampla: 80, negros: 16, pcd: 4 }
+  }));
+  assert.deepEqual(alterado.vagasPorModalidade, { AD: 240, NEG: 48, PCD: 12 });
+  assert.equal(alterado.convocacoes[0].alocados.filter(function (a) {
+    return a.modalidade === 'AD';
+  })[0].posicaoSegmentoTexto, '1/240');
 });
 
 test('cada modalidade é repartida separadamente; a última turma pega o saldo exato', function () {

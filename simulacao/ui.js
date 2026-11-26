@@ -166,6 +166,7 @@
       modo: modo || 'B',
       quantidadeTurmas: 1,
       quantidadeAmpla: limitesDisponiveis(d, modo || 'B').AD,
+      totalVagas: d.totalVagas,
       percentuais: { ampla: 75, negros: 20, pcd: 5 },
       observacao: ''
     });
@@ -352,13 +353,18 @@
       '<p class="sim-sub">A ORDEM É SEMPRE A DA CLASSIFICAÇÃO GERAL OFICIAL (maior nota para menor nota). ' +
       (c.modo === 'A'
         ? 'No Modo A, negros e PcD usam o saldo real de cada modalidade após a T1 oficial; os percentuais repartem as turmas intermediárias e a última fecha os saldos.'
-        : 'A quantidade informada é somente de convocados da AMPLA; negros e PcD são calculados automaticamente pelos percentuais.') + '</p>' +
+        : 'No Modo B livre, você informa o total de vagas do concurso; os percentuais distribuem ampla, negros e PcD com arredondamento comercial e soma exata.') + '</p>' +
       '<div class="sim-grid">' +
       campoSelect('Modo', 'modo', c.modo, MODOS, MODOS[c.modo]) +
       campoNumero('Turmas simuladas', 'quantidadeTurmas', cfg.quantidadeTurmas,
         { min: 1, max: 99, dica: dicaTurmas }) +
-      campoNumero('Convocados da AMPLA', 'quantidadeAmpla', cfg.quantidadeAmpla,
-        { min: 0, max: limites.AD, dica: 'Limite disponível: ' + fmt(limites.AD) + ' vagas de ampla.' }) +
+      (c.modo === 'B'
+        ? campoNumero('Total de vagas do concurso', 'totalVagas', cfg.totalVagas,
+          { min: 0, max: 100000, dica: 'Total hipotético; pode diferir das ' + fmt(d.totalVagas) + ' vagas do edital. Use 0 para o modo legado pela ampla.' }) +
+          (cfg.totalVagas > 0 ? '' : campoNumero('Convocados da AMPLA (legado)', 'quantidadeAmpla', cfg.quantidadeAmpla,
+            { min: 0, dica: 'Modo legado: negros e PcD derivados da ampla.' }))
+        : campoNumero('Convocados da AMPLA', 'quantidadeAmpla', cfg.quantidadeAmpla,
+          { min: 0, max: limites.AD, dica: 'Limite disponível: ' + fmt(limites.AD) + ' vagas de ampla.' })) +
       campoNumero('Ampla (%)', 'percentuais.ampla', cfg.percentuais.ampla,
         { min: 0, max: 100, step: '0.01', dica: 'Padrão: 75%.' }) +
       campoNumero('Negros (%)', 'percentuais.negros', cfg.percentuais.negros,
@@ -376,12 +382,16 @@
       '<div class="sim-kpis">' +
       kpi('Vagas do edital', fmt(d.totalVagas), fmt(d.vagas.AD) + ' ampla / ' + fmt(d.vagas.NEG) + ' negros / ' + fmt(d.vagas.PCD) + ' PcD') +
       kpi('T1 oficial', fmt(t1.total), 'preservada integralmente') +
-      kpi('Disponível na geração', fmt(limites.total), c.modo === 'A' ? 'após a T1 oficial' : 'desde a primeira turma') +
+      kpi('Disponível na geração', fmt(c.modo === 'B' && cfg.totalVagas > 0 ? cfg.totalVagas : limites.total),
+        c.modo === 'A' ? 'após a T1 oficial' : (cfg.totalVagas > 0 ? 'total informado (modo livre)' : 'desde a primeira turma')) +
       kpi('Candidatos', fmt(d.totalCandidatos), fmt(d.desistentes.length) + ' desistentes') +
       '</div>' +
       alerta('info', 'Regras aplicadas',
-        'Ao gerar, as convocações anteriores são recalculadas com a configuração atual; o total de vagas nunca é aumentado. ' +
-        'A última turma recebe o saldo exato de cada modalidade e não há duplicados.') +
+        'Ao gerar, as convocações anteriores são recalculadas com a configuração atual. ' +
+        (c.modo === 'A'
+          ? 'O limite oficial é respeitado e a última turma fecha o saldo real de cada modalidade.'
+          : 'O total informado define as vagas; os percentuais e o arredondamento comercial garantem soma exata.') +
+        ' Nenhum candidato é convocado duas vezes.') +
       '</div>';
     return html;
   }
@@ -397,17 +407,22 @@
       box.innerHTML = alerta('erro', 'Configuração inválida', validacao.erros);
       return;
     }
-    var base = cfg.modo === 'A'
-      ? E.calcularPlanoPorSaldo(cfg, { vagasDisponiveis: limites })
-      : E.calcularVagasPorModalidade(cfg, { vagasDisponiveis: limites });
+    var livre = cfg.modo === 'B' && cfg.totalVagas > 0;
+    var base;
+    if (cfg.modo === 'A') base = E.calcularPlanoPorSaldo(cfg, { vagasDisponiveis: limites });
+    else if (livre) base = E.calcularVagasPorModalidade(cfg);
+    else base = E.calcularVagasPorModalidade(cfg, { vagasDisponiveis: limites });
     var detalheNEG = cfg.modo === 'A'
       ? ' · Negros: ' + fmt(base.NEG) + ' (saldo real)'
-      : ' · Negros: ' + fmt(base.NEG) + ' (' + pct(base.percentuais.negros) + ' da ampla)';
+      : ' · Negros: ' + fmt(base.NEG) + ' (' + pct(base.percentuais.negros) + ' do total)';
     var detalhePCD = cfg.modo === 'A'
       ? ' · PcD: ' + fmt(base.PCD) + ' (saldo real)'
-      : ' · PcD: ' + fmt(base.PCD) + ' (' + pct(base.percentuais.pcd) + ' da ampla)';
+      : ' · PcD: ' + fmt(base.PCD) + ' (' + pct(base.percentuais.pcd) + ' do total)';
+    var inicio = livre
+      ? 'Total informado: ' + fmt(cfg.totalVagas)
+      : (cfg.modo === 'A' ? 'Ampla informada: ' : 'Ampla informada (legado): ') + fmt(base.AD);
     box.innerHTML = alerta('ok', 'Plano calculado',
-      'Ampla informada: ' + fmt(base.AD) + detalheNEG + detalhePCD + ' · Total: ' + fmt(base.total) +
+      inicio + ' · Ampla: ' + fmt(base.AD) + detalheNEG + detalhePCD + ' · Total das modalidades: ' + fmt(base.total) +
       (base.avisos.length ? ' · ' + base.avisos.join(' ') : ''));
   }
 
@@ -433,8 +448,9 @@
         ? alerta('erro', 'Duplicidades detectadas', 'Pedidos repetidos: ' + duplicados.join(', '))
         : '') + renderControle(acum) + '</div>';
 
+    var posicoes = E.aplicarPosicoesPorSegmento(c, { vagasOficiais: d.vagas });
     html += '<div class="sim-card"><h3>Histórico e turmas</h3>' + renderHistorico(c) + '</div>';
-    html += renderConvocados(c);
+    html += renderConvocados(c, posicoes);
     html += '<div class="sim-card"><h3>Não convocados</h3>' + renderNaoConvocados(c, d) + '</div>';
     html += '<div class="sim-card"><h3>Desistentes</h3>' + renderDesistentes(d) + '</div>';
     return html;
@@ -505,7 +521,13 @@
     }) : [];
   }
 
-  function renderConvocados(c) {
+  function posicaoModalidadeTexto(pessoa, info) {
+    if (pessoa && pessoa.posicaoSegmentoTexto) return pessoa.posicaoSegmentoTexto;
+    var seg = pessoa.modalidade || E.segmentoDaModalidade(pessoa);
+    return E.textoPosicaoSegmento(seg, pessoa.pedido, info);
+  }
+
+  function renderConvocados(c, posicoes) {
     var lista = listaSelecionada(c);
     var turmas = [];
     lista.forEach(function (a) {
@@ -528,19 +550,22 @@
       '<label class="sim-mini">Busca <input type="search" id="sim-filtro-busca" value="' + esc(App.filtros.busca) +
       '" placeholder="Nome ou pedido" style="font:inherit;padding:4px 7px;border:1px solid #b9c8d8;border-radius:4px"></label>' +
       '</div><div class="sim-scroll"><table class="sim-tabela" id="sim-tabela-convocados"><thead><tr>' +
-      '<th class="n">Class. geral</th><th>Pedido</th><th>Nome</th><th class="n">Nota</th>' +
+      '<th class="n">Class. geral</th><th class="n">Pos. modalidade</th><th>Pedido</th><th>Nome</th><th class="n">Nota</th>' +
       '<th>Modalidade</th><th>Turma</th><th>Origem</th><th>Auditoria</th></tr></thead><tbody>';
     lista.forEach(function (a) {
       var busca = norm(a.nome) + ' ' + String(a.pedido) + ' ' + String(a.classGeral);
       html += '<tr data-modalidade="' + esc(a.modalidade) + '" data-turma="' + esc(a.turmaRotulo || a.turma || '') +
         '" data-busca="' + esc(busca) + '">' +
-        '<td class="n">' + fmt(a.classGeral) + '</td><td>' + esc(a.pedido) + '</td>' +
+        '<td class="n">' + fmt(a.classGeral) + '</td>' +
+        '<td class="n" data-posicao-modalidade="' + esc(posicaoModalidadeTexto(a, posicoes)) + '">' +
+        esc(posicaoModalidadeTexto(a, posicoes)) + '</td>' +
+        '<td>' + esc(a.pedido) + '</td>' +
         '<td class="nome">' + esc(a.nome) + '</td><td class="n">' + esc(a.nota) + '</td>' +
         '<td>' + badgeModalidade(a.modalidade) + '</td><td>' + esc(a.turmaRotulo || ('T' + a.turma)) + '</td>' +
         '<td>' + badgeSub(a.submodalidade) + '</td>' +
         '<td><details><summary>Ver motivo</summary><div>' + esc(a.justificativa || '—') + '</div></details></td></tr>';
     });
-    if (!lista.length) html += '<tr><td colspan="8" class="sim-vazio">Nenhum convocado nesta seleção.</td></tr>';
+    if (!lista.length) html += '<tr><td colspan="9" class="sim-vazio">Nenhum convocado nesta seleção.</td></tr>';
     return html + '</tbody></table></div></div>';
   }
 
@@ -706,8 +731,10 @@
       html += alerta('erro', 'Nenhum candidato encontrado', 'Revise o termo informado.');
       return html + '</div>';
     }
+    var d = cidadeAtual();
+    var posicoes = E.posicoesPorSegmento(App.cenario, d.candidatos, { vagasOficiais: d.vagas });
     achados.slice(0, 10).forEach(function (cand) {
-      html += renderCandidatoAuditoria(cand);
+      html += renderCandidatoAuditoria(cand, posicoes);
     });
     if (achados.length > 10) {
       html += '<p class="sim-mini">Mostrando os 10 primeiros de ' + fmt(achados.length) + ' resultados.</p>';
@@ -729,12 +756,18 @@
     return exato ? [exato].concat(lista.filter(function (c) { return c.pedido !== exato.pedido; })) : lista;
   }
 
-  function renderCandidatoAuditoria(cand) {
+  function renderCandidatoAuditoria(cand, posicoes) {
     var c = App.cenario;
+    var seg = E.segmentoDaModalidade(cand);
+    var posTxt = posicaoModalidadeTexto({
+      pedido: cand.pedido,
+      modalidade: seg
+    }, posicoes);
     var html = '<div class="sim-detalhe-cand"><h4>' + esc(cand.nome) + ' — classificação geral ' +
       fmt(cand.classGeral) + 'º</h4>' +
       '<div class="sim-mini">Pedido ' + esc(cand.pedido) + ' · nota ' + esc(cand.nota) +
-      ' · segmento ' + esc(cand.segmento || '—') + ' · ' + esc(cand.status || '') + '</div>';
+      ' · segmento ' + esc(cand.segmento || '—') + ' · posição por modalidade ' + esc(posTxt) +
+      ' · ' + esc(cand.status || '') + '</div>';
     var linhas = 0;
     (c.convocacoes || []).forEach(function (conv) {
       var rotulo = conv.rotulo || conv.nome || 'Turma';
@@ -742,15 +775,16 @@
       if (a) {
         linhas++;
         html += '<div class="sim-timeline"><div class="item"><b>' + esc(rotulo) + '</b>: convocado em ' +
-          badgeModalidade(a.modalidade) + ' · ' + esc(a.turmaRotulo || rotulo) +
+          badgeModalidade(a.modalidade) + ' · posição ' + esc(posicaoModalidadeTexto(a, posicoes)) +
+          ' · ' + esc(a.turmaRotulo || rotulo) +
           '<div class="just">' + esc(a.justificativa || '—') + '</div></div></div>';
         return;
       }
       var n = (conv.naoAlocados || []).filter(function (x) { return String(x.pedido) === String(cand.pedido); })[0];
       if (n) {
         linhas++;
-        html += '<div class="sim-timeline"><div class="item nao"><b>' + esc(rotulo) + '</b>: não convocado' +
-          '<div class="just">' + esc(n.motivo || '—') + '</div></div></div>';
+        html += '<div class="sim-timeline"><div class="item nao"><b>' + esc(rotulo) + '</b>: não convocado · posição ' +
+          esc(posTxt) + '<div class="just">' + esc(n.motivo || '—') + '</div></div></div>';
       }
     });
     if (!linhas) {
