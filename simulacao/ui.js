@@ -100,7 +100,8 @@
   function campoNumero(rotulo, campo, valor, opts) {
     opts = opts || {};
     return '<div class="sim-campo"><label>' + esc(rotulo) + '</label>' +
-      '<input type="number" data-campo="' + esc(campo) + '" value="' + esc(valor) + '"' +
+      '<input type="number"' + (opts.disabled ? '' : ' data-campo="' + esc(campo) + '"') +
+      ' value="' + esc(valor) + '"' + (opts.disabled ? ' disabled' : '') +
       (opts.min != null ? ' min="' + opts.min + '"' : '') +
       (opts.max != null ? ' max="' + opts.max + '"' : '') +
       (opts.step != null ? ' step="' + opts.step + '"' : '') + '>' +
@@ -226,6 +227,12 @@
       cenario.config = configPadrao(d, cenario.modo);
     }
     cenario.config = E.normalizarConfig(cenario.config || {});
+    // Cenários antigos do Modo B não tinham `config.t1`. Ao carregá-los, a
+    // interface passa a mostrar a T1 oficial marcada; o motor e os testes
+    // legados (que chamam a API diretamente sem `t1`) permanecem inalterados.
+    if (cenario.config.modo === 'B' && !cenario.config.t1) {
+      cenario.config.t1 = { usarOficial: true, total: 0 };
+    }
     cenario.cadastroReserva = E.normalizarVagasCR(cenario.cadastroReserva);
     return cenario;
   }
@@ -528,6 +535,11 @@
       '<label class="sim-check"><input type="checkbox" data-campo="t1.usarOficial"' +
       (oficial ? ' checked' : '') + '> Usar T1 oficial</label>';
     if (oficial) {
+      html += '<div class="sim-grid" style="margin-top:10px">' +
+        campoNumero('Total de convocados da T1 (oficial)', 't1.total', contarT1(d).total, {
+          disabled: true,
+          dica: 'Quantitativo publicado da T1. Não é recalculado nem editável enquanto esta opção estiver marcada.'
+        }) + '</div>';
       html += alerta('ok', 'T1 oficial preservada', [
         'Os ' + fmt(contarT1(d).total) + ' convocados oficiais e sua distribuição por modalidade não são recalculados.',
         'Se houver total manual armazenado, ele é ignorado enquanto esta opção estiver marcada.'
@@ -1002,13 +1014,15 @@
       }).join('') + '</select></label>' +
       '<label class="sim-mini">Busca <input type="search" id="sim-filtro-busca" value="' + esc(App.filtros.busca) +
       '" placeholder="Nome ou pedido" style="font:inherit;padding:4px 7px;border:1px solid #b9c8d8;border-radius:4px"></label>' +
+      '<span class="sim-mini" id="sim-contador-convocados" aria-live="polite">Total de convocados: 0</span>' +
       '</div><div class="sim-scroll"><table class="sim-tabela" id="sim-tabela-convocados"><thead><tr>' +
       '<th class="n">Class. geral</th><th class="n">Pos. modalidade</th><th>Pedido</th><th>Nome</th><th class="n">Nota</th>' +
       '<th>Modalidade</th><th>Situação</th><th>Turma</th><th>Origem</th><th>Auditoria</th></tr></thead><tbody>';
     lista.forEach(function (a) {
       var busca = norm(a.nome) + ' ' + String(a.pedido) + ' ' + String(a.classGeral);
       html += '<tr data-modalidade="' + esc(a.modalidade) + '" data-turma="' + esc(a.turmaRotulo || a.turma || '') +
-        '" data-e-negro="' + (a.eNegro ? '1' : '0') + '" data-busca="' + esc(busca) + '">' +
+        '" data-e-negro="' + (a.eNegro ? '1' : '0') + '" data-pedido="' + esc(a.pedido) +
+        '" data-busca="' + esc(busca) + '">' +
         '<td class="n">' + fmt(a.classGeral) + '</td>' +
         '<td class="n" data-posicao-modalidade="' + esc(posicaoModalidadeTexto(a, posicoes)) + '">' +
         esc(posicaoModalidadeTexto(a, posicoes)) + '</td>' +
@@ -1631,14 +1645,29 @@
     if (selMod) App.filtros.modalidade = selMod.value || '';
     if (selTurma) App.filtros.turma = selTurma.value || '';
     var busca = norm(App.filtros.busca);
+    var pedidos = {};
+    var visiveis = 0;
     tabela.querySelectorAll('tbody tr[data-busca]').forEach(function (tr) {
       var okMod = !App.filtros.modalidade ||
         tr.getAttribute('data-modalidade') === App.filtros.modalidade ||
         (App.filtros.modalidade === 'NEG' && tr.getAttribute('data-e-negro') === '1');
       var okTurma = !App.filtros.turma || tr.getAttribute('data-turma') === App.filtros.turma;
       var okBusca = !busca || tr.getAttribute('data-busca').indexOf(busca) >= 0;
-      tr.classList.toggle('sim-oculto', !(okMod && okTurma && okBusca));
+      var visivel = okMod && okTurma && okBusca;
+      tr.classList.toggle('sim-oculto', !visivel);
+      if (visivel) {
+        // Conta candidatos, não linhas: a visão acumulada já deduplica, mas a
+        // contagem também protege visões que possam repetir um mesmo pedido.
+        var pedido = tr.getAttribute('data-pedido') || (tr.children[2] || {}).textContent || '';
+        var chave = String(pedido).trim();
+        if (!pedidos[chave]) {
+          pedidos[chave] = true;
+          visiveis++;
+        }
+      }
     });
+    var contador = document.getElementById('sim-contador-convocados');
+    if (contador) contador.textContent = 'Total de convocados: ' + fmt(visiveis);
   }
 
   /** Confirmação antes de descartar ajustes e/ou resultados ao trocar contexto. */
