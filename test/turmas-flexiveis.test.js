@@ -1104,3 +1104,417 @@ test('43 — configurações válidas são preservadas nos dois modos e a UI rem
   assert.equal(cfg.turmas['5'].finalizar, true);
   assert.equal((UI.match(/E\.removerTurmasExcluidas\(App\.cenario\.config\)/g) || []).length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// T1 configurável no Modo B. O legado (sem `config.t1`) permanece intacto; a
+// T1 oficial/manual é uma convocação própria e T2 em diante usam o saldo real.
+// ---------------------------------------------------------------------------
+function cfgT1(extras) {
+  return E.normalizarConfig(Object.assign({
+    cidade: 'fortaleza', modo: 'B', quantidadeTurmas: 3, totalVagas: 680,
+    percentuais: PADRAO,
+    t1: { usarOficial: true, total: 0 },
+    turmas: { '2': { forma: 'total', total: 100 }, '3': { finalizar: true } }
+  }, extras || {}));
+}
+
+function t1Configurada(config, base, vagasOficiais) {
+  var estado = E.estadoT1(config);
+  if (estado.estado === 'oficial') {
+    return E.criarConvocacaoT1(base, {
+      cidade: config.cidade,
+      planoOficial: Object.assign({ total: 680 }, vagasOficiais)
+    });
+  }
+  if (estado.estado === 'manual') {
+    return E.criarConvocacaoT1Manual(base, config, {
+      cidade: config.cidade, total: estado.total, vagasOficiais: vagasOficiais
+    });
+  }
+  return null;
+}
+
+function simularT1(config, base, opcoes) {
+  opcoes = opcoes || {};
+  var t1 = opcoes.t1 || t1Configurada(config, base, opcoes.vagasOficiais);
+  var sim = E.gerarSimulacao(base, config, {
+    t1: t1, vagasOficiais: opcoes.vagasOficiais
+  });
+  var cenario = E.novoCenario({
+    cidade: config.cidade, modo: 'B', config: config, totalCandidatos: base.length
+  });
+  E.adicionarConvocacao(cenario, t1, { numero: 1, nome: t1.rotulo, rotulo: t1.rotulo });
+  sim.convocacoes.forEach(function (conv) {
+    E.adicionarConvocacao(cenario, conv, { nome: conv.rotulo });
+  });
+  return {
+    t1: t1,
+    sim: sim,
+    cenario: cenario,
+    restaurado: E.desserializarCenario(E.serializarCenario(cenario))
+  };
+}
+
+function convocacoesT1(r) {
+  return [r.t1].concat(r.sim.convocacoes);
+}
+
+function pedidosT1(r) {
+  return convocacoesT1(r).reduce(function (acc, conv) {
+    return acc.concat((conv.alocados || []).map(function (a) { return String(a.pedido); }));
+  }, []);
+}
+
+function modas(conv) {
+  return conv.resumo.porModalidade;
+}
+
+function cotas(conv) {
+  return conv.planejamento.porModalidade;
+}
+
+function previaT1(config, r, vagasOficiais) {
+  var saldo = E.vagasRestantes(vagasOficiais, [r.t1]);
+  var base = E.planoPorSaldoReal(config, saldo, E.estadoT1(config));
+  var divisao = E.planejarTurmas(config, base, 2, {
+    quantidade: Math.max(0, config.quantidadeTurmas - 1),
+    planejamento: 'por-saldo'
+  });
+  return {
+    saldo: saldo,
+    base: base,
+    turmas: divisao.turmas
+  };
+}
+
+function duplicatasT1(r) {
+  var pedidos = pedidosT1(r);
+  return pedidos.length - new Set(pedidos).size;
+}
+
+function inversoesT1(r) {
+  var grupos = {};
+  convocacoesT1(r).forEach(function (conv, turma) {
+    (conv.alocados || []).forEach(function (a) {
+      if (a.submodalidade === 'REMANESCENTE') return;
+      (grupos[a.modalidade] = grupos[a.modalidade] || []).push({
+        turma: turma, classGeral: Number(a.classGeral), pedido: String(a.pedido)
+      });
+    });
+  });
+  var inversoes = [];
+  Object.keys(grupos).forEach(function (seg) {
+    var arr = grupos[seg].slice().sort(function (a, b) { return a.classGeral - b.classGeral; });
+    for (var i = 1; i < arr.length; i++) {
+      if (arr[i].turma < arr[i - 1].turma) {
+        inversoes.push({ segmento: seg, anterior: arr[i - 1], posterior: arr[i] });
+      }
+    }
+  });
+  return inversoes;
+}
+
+test('44 — Modo B com T1 oficial marcada preserva os 375 e as cotas oficiais', function () {
+  var fort = DADOS.fortaleza;
+  var r = simularT1(cfgT1(), fort.candidatos, { vagasOficiais: fort.vagas });
+  assert.equal(r.t1.tipo, 'T1_OFICIAL');
+  assert.equal(r.t1.resumo.totalConvocados, 375);
+  assert.deepEqual(modas(r.t1), { AD: 311, NEG: 49, PCD: 15 });
+  assert.deepEqual(r.sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), [100, 205]);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 75, NEG: 20, PCD: 5 });
+  assert.deepEqual(modas(r.sim.convocacoes[1]), { AD: 124, NEG: 67, PCD: 14 });
+  var ctrl = E.controleAcumulado({
+    candidatos: fort.candidatos, vagasOficiais: fort.vagas, convocacoes: r.cenario.convocacoes
+  });
+  assert.equal(ctrl.totais.t1, 375);
+  assert.equal(ctrl.totais.simuladas, 305);
+  assert.equal(ctrl.totais.saldo, 0);
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('45 — interface expõe a opção oficial e só cria config.t1 quando o usuário interage', function () {
+  assert.ok(UI.indexOf('data-campo="t1.usarOficial"') >= 0);
+  assert.ok(UI.indexOf('Usar T1 oficial') >= 0);
+  assert.match(UI, /campoNumero\('Total de convocados da T1', 't1\.total'/);
+  assert.ok(UI.indexOf('cfg.t1 = { usarOficial: true, total: 0 }') >= 0);
+  assert.ok(UI.indexOf('aplicarCampo(input, true)') >= 0);
+  assert.match(UI, /sincronizando && campo\.indexOf\('t1\.'\) === 0 && !App\.cenario\.config\.t1/);
+  assert.match(UI, /function baseAposT1/);
+  assert.match(UI, /E\.vagasRestantes\(d\.vagas, \[t1\]\)/);
+  var legado = cfg({ modo: 'B' });
+  assert.equal(legado.t1, undefined);
+  assert.deepEqual(E.estadoT1(legado), { estado: 'legado', usarOficial: false, total: 0 });
+  assert.deepEqual(E.estadoT1(cfgT1()), { estado: 'oficial', usarOficial: true, total: 0 });
+  assert.deepEqual(E.estadoT1(cfgT1({ t1: { usarOficial: true, total: 999 } })), {
+    estado: 'oficial', usarOficial: true, total: 0
+  });
+});
+
+test('46 — Modo B com T1 manual de 375 reparte 281/75/19 e deixa o saldo real', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({ t1: { usarOficial: false, total: 375 } });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  assert.equal(r.t1.tipo, 'T1_MANUAL');
+  assert.equal(r.t1.resumo.totalConvocados, 375);
+  assert.deepEqual(cotas(r.t1), { AD: 281, NEG: 75, PCD: 19 });
+  assert.deepEqual(modas(r.t1), { AD: 281, NEG: 75, PCD: 19 });
+  assert.deepEqual([r.sim.planoBase.AD, r.sim.planoBase.NEG, r.sim.planoBase.PCD], [229, 61, 15]);
+  assert.deepEqual(r.sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), [100, 205]);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 75, NEG: 20, PCD: 5 });
+  assert.deepEqual(modas(r.sim.convocacoes[1]), { AD: 154, NEG: 41, PCD: 10 });
+  assert.ok(temAviso(r.t1.avisos, 'com arredondamento comercial'));
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('47 — T1 manual com poucos NEG/PCD aplica 71/76 e saldo usa o efetivo', function () {
+  var cs = candidatos({ AD: 500, NEG: 60, PCD: 10 });
+  var vagas = { AD: 510, NEG: 136, PCD: 34 };
+  var config = cfgT1({
+    cidade: 'teste', t1: { usarOficial: false, total: 375 },
+    vagasOficiais: vagas
+  });
+  var r = simularT1(config, cs, { vagasOficiais: vagas });
+  assert.deepEqual(cotas(r.t1), { AD: 281, NEG: 75, PCD: 19 });
+  assert.deepEqual(modas(r.t1), { AD: 305, NEG: 60, PCD: 10 });
+  assert.equal(r.t1.resumo.remanescentes, 24);
+  assert.equal(temAviso(r.t1.avisos, '24 vaga(s) de reserva não ocupada(s) revertida(s)'), true);
+  assert.deepEqual([r.sim.planoBase.AD, r.sim.planoBase.NEG, r.sim.planoBase.PCD], [205, 76, 24]);
+  // O rateio global do Modo B é preservado: T2/T3 repartem a única alocação
+  // dos 195 candidatos restantes, sem refazer o corte por turma como no Modo A.
+  assert.equal(r.sim.convocacoes[0].resumo.totalConvocados, 75);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 75, NEG: 0, PCD: 0 });
+  assert.equal(r.sim.convocacoes[1].planejamento.planejado, 205);
+  assert.equal(r.sim.convocacoes[1].resumo.totalConvocados, 120);
+  assert.deepEqual(modas(r.sim.convocacoes[1]), { AD: 120, NEG: 0, PCD: 0 });
+  assert.equal(temAviso(r.sim.convocacoes[0].avisos, 'sem candidato elegível suficiente'), true);
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('48 — prévia, saldo efetivo e geração coincidem após remanejamento na T1', function () {
+  var cs = candidatos({ AD: 500, NEG: 60, PCD: 10 });
+  var vagas = { AD: 510, NEG: 136, PCD: 34 };
+  var config = cfgT1({
+    cidade: 'teste', t1: { usarOficial: false, total: 375 },
+    vagasOficiais: vagas
+  });
+  var r = simularT1(config, cs, { vagasOficiais: vagas });
+  var prev = previaT1(config, r, vagas);
+  assert.deepEqual(prev.saldo, { AD: 205, NEG: 76, PCD: 24, total: 305 });
+  assert.deepEqual(prev.base, r.sim.planoBase);
+  assert.deepEqual(cotas(r.sim.convocacoes[0]), prev.turmas[0].vagas);
+  assert.deepEqual(cotas(r.sim.convocacoes[1]), prev.turmas[1].vagas);
+  // Usar as cotas planejadas da T1 daria 229/61/15; o efetivo é 205/76/24.
+  assert.notDeepEqual([prev.saldo.AD, prev.saldo.NEG, prev.saldo.PCD], [229, 61, 15]);
+});
+
+test('49 — T1 oficial + T2 total 100 com apenas duas turmas', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({
+    quantidadeTurmas: 2, turmas: { '2': { forma: 'total', total: 100 } }
+  });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  assert.equal(r.t1.tipo, 'T1_OFICIAL');
+  assert.equal(r.t1.resumo.totalConvocados, 375);
+  assert.equal(r.sim.convocacoes.length, 1);
+  assert.equal(r.sim.convocacoes[0].resumo.totalConvocados, 100);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 75, NEG: 20, PCD: 5 });
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('50 — T1 manual + T2 total 100 com apenas duas turmas', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({
+    quantidadeTurmas: 2,
+    t1: { usarOficial: false, total: 375 },
+    turmas: { '2': { forma: 'total', total: 100 } }
+  });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  assert.equal(r.t1.tipo, 'T1_MANUAL');
+  assert.deepEqual(modas(r.t1), { AD: 281, NEG: 75, PCD: 19 });
+  assert.equal(r.sim.convocacoes.length, 1);
+  assert.equal(r.sim.convocacoes[0].resumo.totalConvocados, 100);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 75, NEG: 20, PCD: 5 });
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('51 — T1 manual 100 + T2 percentual + T3 encerrando 290/290', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({
+    t1: { usarOficial: false, total: 100 },
+    turmas: { '2': { forma: 'percentual' }, '3': { finalizar: true } }
+  });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  var prev = previaT1(config, r, fort.vagas);
+  assert.equal(r.t1.resumo.totalConvocados, 100);
+  assert.deepEqual(modas(r.t1), { AD: 75, NEG: 20, PCD: 5 });
+  assert.deepEqual(prev.turmas.map(function (t) { return t.total; }), [290, 290]);
+  assert.deepEqual(prev.turmas[0].vagas, { AD: 217, NEG: 58, PCD: 15 });
+  assert.deepEqual(prev.turmas[1].vagas, { AD: 218, NEG: 58, PCD: 14 });
+  assert.deepEqual(r.sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), [290, 290]);
+  assert.deepEqual(modas(r.sim.convocacoes[0]), { AD: 217, NEG: 58, PCD: 15 });
+  assert.deepEqual(modas(r.sim.convocacoes[1]), { AD: 218, NEG: 58, PCD: 14 });
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('52 — prévia, lista gerada e histórico coincidem com T1 configurada', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({ t1: { usarOficial: false, total: 375 } });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  var prev = previaT1(config, r, fort.vagas);
+  assert.deepEqual(prev.turmas.map(function (t) {
+    return { total: t.total, vagas: t.vagas, forma: t.forma };
+  }), r.sim.convocacoes.map(function (c) {
+    return {
+      total: c.planejamento.planejado,
+      vagas: c.planejamento.porModalidade,
+      forma: c.planejamento.forma
+    };
+  }));
+  function dados(convs) {
+    return convs.map(function (c) {
+      return {
+        rotulo: c.rotulo, tipo: c.tipo, resumo: c.resumo,
+        alocados: c.alocados, planejamento: c.planejamento
+      };
+    });
+  }
+  assert.deepEqual(dados(r.restaurado.convocacoes), dados(r.cenario.convocacoes));
+  assert.match(UI, /E\.planejarTurmas\(cfg, base, primeiro, \{\s*quantidade: opcoes\.quantidade,\s*planejamento: opcoes\.planejamento\s*\}\)/);
+});
+
+test('53 — nenhum pedido é convocado duas vezes nas novas rotas do Modo B', function () {
+  var fort = DADOS.fortaleza;
+  [cfgT1(), cfgT1({ t1: { usarOficial: false, total: 375 } })].forEach(function (config) {
+    var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+    assert.equal(duplicatasT1(r), 0);
+    assert.equal(E.agregarAlocados(r.cenario) && Object.keys(E.agregarAlocados(r.cenario)).length, pedidosT1(r).length);
+  });
+});
+
+test('54 — classificação global e desempate permanecem contínuos incluindo a T1', function () {
+  var cs = candidatos({ AD: 100, NEG: 40, PCD: 12 });
+  var vagas = { AD: 510, NEG: 136, PCD: 34 };
+  var config = cfgT1({
+    cidade: 'teste', totalVagas: 152,
+    t1: { usarOficial: false, total: 60 },
+    turmas: { '2': { forma: 'total', total: 50 }, '3': { finalizar: true } }
+  });
+  var r = simularT1(config, cs, { vagasOficiais: vagas });
+  assert.deepEqual(inversoesT1(r), []);
+  var info = E.posicoesPorSegmento(r.cenario, cs, {
+    vagasOficiais: vagas, config: config
+  });
+  convocacoesT1(r).forEach(function (conv) {
+    conv.alocados.forEach(function (a) {
+      assert.equal(a.posicaoSegmentoTexto, E.textoPosicaoSegmento(a.modalidade, a.pedido, info));
+    });
+  });
+  assert.equal(duplicatasT1(r), 0);
+});
+
+test('55 — Modo A inalterado: A-1 a A-4 continuam idênticos à auditoria', function () {
+  var fort = DADOS.fortaleza;
+  var t1 = E.criarConvocacaoT1(fort.candidatos, {
+    cidade: fort.id, planoOficial: Object.assign({ total: fort.totalVagas }, fort.vagas)
+  });
+  var saldo = { AD: 199, NEG: 87, PCD: 19 };
+  function modoA(extras) {
+    return cfg(Object.assign({
+      cidade: fort.id, modo: 'A', quantidadeAmpla: 120,
+      quantidadeTurmas: 3, totalVagas: 0
+    }, extras || {}));
+  }
+  function totals(config) {
+    var base = E.calcularPlanoPorSaldo(config, { vagasDisponiveis: saldo });
+    var prev = E.planejarTurmas(config, base, 2).turmas.map(function (t) { return t.total; });
+    var sim = E.gerarSimulacao(fort.candidatos, config, {
+      t1: t1, vagasDisponiveis: saldo
+    });
+    assert.deepEqual(sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), prev);
+    return sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; });
+  }
+  assert.deepEqual(totals(modoA()), [75, 75, 76]);
+  assert.deepEqual(totals(modoA({ turmas: { '3': { forma: 'total', total: 40 } } })), [75, 40, 111]);
+  assert.deepEqual(totals(modoA({ turmas: { '4': { finalizar: true } } })), [75, 75, 76]);
+
+  var cs = candidatos({ AD: 40, NEG: 20, PCD: 10 });
+  var configA = cfg({
+    cidade: 'teste', modo: 'A', quantidadeAmpla: 40,
+    quantidadeTurmas: 3, totalVagas: 0
+  });
+  var saldoA = { AD: 40, NEG: 20, PCD: 10 };
+  var baseA = E.calcularPlanoPorSaldo(configA, { vagasDisponiveis: saldoA });
+  var prevA = E.planejarTurmas(configA, baseA, 2).turmas.map(function (t) { return t.total; });
+  var simA = E.gerarSimulacao(cs, configA, {
+    t1: E.criarConvocacaoT1(cs.slice(0, 0), {
+      cidade: 'teste', planoOficial: { AD: 0, NEG: 0, PCD: 0, total: 0 }
+    }),
+    vagasDisponiveis: saldoA
+  });
+  assert.deepEqual(prevA, [23, 23, 24]);
+  assert.deepEqual(simA.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), [23, 23, 24]);
+  assert.equal(pedidos(simA).length - new Set(pedidos(simA)).size, 0);
+});
+
+test('56 — CR-1 continua independente e não repete T1 manual', function () {
+  var fort = DADOS.fortaleza;
+  var config = cfgT1({ t1: { usarOficial: false, total: 375 } });
+  var r = simularT1(config, fort.candidatos, { vagasOficiais: fort.vagas });
+  var antes = JSON.stringify(r.cenario.convocacoes);
+  var cr = E.gerarConvocacaoCR(fort.candidatos, config, {
+    cenario: r.cenario, vagas: { AD: 2, NEG: 1, PCD: 0 }, vagasOficiais: fort.vagas
+  });
+  assert.equal(cr.tipo, 'CR');
+  assert.equal(cr.rotulo, 'CR-1');
+  assert.equal(cr.resumo.totalConvocados, 3);
+  E.adicionarConvocacao(r.cenario, cr, { nome: 'CR-1' });
+  assert.equal(JSON.stringify(r.cenario.convocacoes.slice(0, -1)), antes);
+  var todos = pedidosT1(r).concat(cr.alocados.map(function (a) { return String(a.pedido); }));
+  assert.equal(todos.length - new Set(todos).size, 0);
+});
+
+test('57 — cenário antigo sem config.t1 mantém exatamente o resultado legado', function () {
+  var fort = DADOS.fortaleza;
+  var antiga = cfg({ cidade: fort.id, modo: 'B', totalVagas: 680, quantidadeTurmas: 3 });
+  assert.equal(antiga.t1, undefined);
+  assert.equal(E.estadoT1(antiga).estado, 'legado');
+  var sim = E.gerarSimulacao(fort.candidatos, antiga, {});
+  assert.equal(hash(resumoSim(sim)), '37e7737d525d295e64d960c77f68e5f0dea4c811e9fe5a1a7aecb61dcd2d9393');
+  assert.equal(sim.config.t1, undefined);
+  assert.deepEqual(sim.convocacoes.map(function (c) { return c.resumo.totalConvocados; }), [228, 226, 226]);
+});
+
+test('58 — troca de modo/cidade preserva confirmações e só cria t1 em cenários novos', function () {
+  var confirmar = trechoUI('function confirmarDescarte(', 'function trocarModo(');
+  assert.match(confirmar, /temAjustesTurmas\(c\.config\)/);
+  assert.match(confirmar, /comT1Manual/);
+  var cidade = trechoUI('function trocarCidade(', 'function compararCenariosUI(');
+  assert.match(cidade, /confirmarDescarte\('Trocar a cidade', c\)/);
+  assert.match(cidade, /c\.config = configPadrao\(d, c\.modo\)/);
+  var modo = trechoUI('function trocarModo(', 'function trocarCidade(');
+  assert.match(modo, /confirmarDescarte\('Trocar o modo', c\)/);
+  assert.match(modo, /c\.config = configPadrao\(d, novo\)/);
+  var padrao = trechoUI('function configPadrao(', 'function convocacaoT1(');
+  assert.ok(padrao.indexOf("cfg.t1 = { usarOficial: true, total: 0 }") >= 0);
+  assert.equal(cfg({ modo: 'A', quantidadeAmpla: 120 }).t1, undefined);
+  // No Modo A a config.t1 é ignorada: não invalida e não desloca a T1 oficial.
+  var configA = cfg({ modo: 'A', quantidadeAmpla: 120, quantidadeTurmas: 2,
+    t1: { usarOficial: false, total: 0 } });
+  assert.equal(E.validarConfig(configA).ok, true);
+  assert.match(UI, /cfg\.modo === 'A' \|\| \(cfg\.modo === 'B' && estado\.estado === 'oficial'\)/);
+});
+
+test('59 — validação rejeita total manual inválido e ignora total com oficial marcada', function () {
+  assert.equal(E.validarConfig(cfgT1({ t1: { usarOficial: false, total: 0 } })).ok, false);
+  assert.match(E.validarConfig(cfgT1({ t1: { usarOficial: false, total: 0 } })).erros.join(' '), /informe um total de convocados maior que zero/);
+  assert.equal(E.validarConfig(cfgT1({ t1: { usarOficial: false, total: -5 } })).ok, false);
+  assert.equal(E.validarConfig(cfgT1({ t1: { usarOficial: false, total: 681 } })).ok, false);
+  assert.match(E.validarConfig(cfgT1({ t1: { usarOficial: false, total: 681 } })).erros.join(' '), /não pode ultrapassar o limite disponível \(680\)/);
+  assert.equal(E.validarConfig(cfgT1({ t1: { usarOficial: true, total: 999 } })).ok, true);
+  assert.equal(E.validarConfig(cfg({ modo: 'A', quantidadeAmpla: 120, t1: { usarOficial: false, total: 0 } })).ok, true);
+  assert.throws(function () {
+    E.criarConvocacaoT1Manual(DADOS.fortaleza.candidatos, cfgT1({ t1: { usarOficial: false, total: 681 } }), {
+      vagasOficiais: DADOS.fortaleza.vagas
+    });
+  }, /não pode ultrapassar/);
+});

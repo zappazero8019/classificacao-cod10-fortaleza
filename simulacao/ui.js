@@ -168,15 +168,53 @@
   }
 
   function configPadrao(d, modo) {
-    return E.normalizarConfig({
+    var m = modo || 'B';
+    var cfg = {
       cidade: d.id,
-      modo: modo || 'B',
+      modo: m,
       quantidadeTurmas: 1,
-      quantidadeAmpla: limitesDisponiveis(d, modo || 'B').AD,
+      quantidadeAmpla: limitesDisponiveis(d, m).AD,
       totalVagas: d.totalVagas,
       percentuais: { ampla: 75, negros: 20, pcd: 5 },
       observacao: ''
-    });
+    };
+    // Cenários NOVOS no Modo B passam a ter T1 explícita (oficial por padrão).
+    // Cenários antigos salvos sem `t1` não recebem o campo: `limparLegado`
+    // apenas normaliza o que já existe, preservando o comportamento legado.
+    if (m === 'B') cfg.t1 = { usarOficial: true, total: 0 };
+    return E.normalizarConfig(cfg);
+  }
+
+  /** Convocação da T1 usada pela prévia e pela geração no Modo B configurado. */
+  function convocacaoT1(cfg, d) {
+    var estado = E.estadoT1(cfg);
+    if (estado.estado === 'oficial') {
+      return E.criarConvocacaoT1(d.candidatos, {
+        cidade: d.id, planoOficial: d.vagas
+      });
+    }
+    if (estado.estado === 'manual') {
+      return E.criarConvocacaoT1Manual(d.candidatos, cfg, {
+        cidade: d.id,
+        total: estado.total,
+        vagasOficiais: d.vagas
+      });
+    }
+    return null;
+  }
+
+  /** Base das turmas seguintes: saldo REAL por modalidade após a T1. */
+  function baseAposT1(cfg, d) {
+    var estado = E.estadoT1(cfg);
+    if (cfg.modo !== 'B' || estado.estado === 'legado') return null;
+    var t1 = convocacaoT1(cfg, d);
+    var saldo = E.vagasRestantes(d.vagas, [t1]);
+    return {
+      estado: estado,
+      t1: t1,
+      saldo: saldo,
+      base: E.planoPorSaldoReal(cfg, saldo, estado)
+    };
   }
 
   function limparLegado(cenario) {
@@ -435,7 +473,9 @@
     var nums = turmasConfiguraveis(cfg);
     if (!nums.length) {
       return alerta('info', 'Sem turmas para configurar',
-        'No Modo B a T1 é simulada pela classificação geral; configure ao menos 2 turmas para ajustar a T2 em diante.');
+        cfg.modo === 'B' && E.estadoT1(cfg).estado !== 'legado'
+          ? 'A T1 já tem configuração própria; informe ao menos 2 turmas para ajustar a T2 em diante.'
+          : 'No Modo B a T1 é simulada pela classificação geral; configure ao menos 2 turmas para ajustar a T2 em diante.');
     }
     var ultimo = nums[nums.length - 1];
     var html = '';
@@ -473,6 +513,37 @@
     var lista = document.getElementById('sim-turmas-lista');
     if (!lista || !App.cenario) return;
     lista.innerHTML = renderTurmasLista(E.normalizarConfig(App.cenario.config));
+  }
+
+  /** Card da T1 no Modo B. No Modo A a T1 oficial permanece obrigatória. */
+  function renderT1Secao(cfg, d) {
+    if (cfg.modo !== 'B') return '';
+    var estado = E.estadoT1(cfg);
+    var oficial = estado.estado === 'oficial';
+    var legado = estado.estado === 'legado';
+    var limite = E.inteiro(cfg.totalVagas, 0) || E.inteiro(d.totalVagas, 0);
+    var html = '<div class="sim-card" id="sim-t1-card"><h3>Primeira turma (T1) — Modo B</h3>' +
+      '<p class="sim-sub">A T1 pode preservar a convocação oficial ou ser simulada com um total informado. ' +
+      'Em ambos os casos ela é alocada primeiro; T2 em diante partem do saldo efetivo e nenhum convocado é repetido.</p>' +
+      '<label class="sim-check"><input type="checkbox" data-campo="t1.usarOficial"' +
+      (oficial ? ' checked' : '') + '> Usar T1 oficial</label>';
+    if (oficial) {
+      html += alerta('ok', 'T1 oficial preservada', [
+        'Os ' + fmt(contarT1(d).total) + ' convocados oficiais e sua distribuição por modalidade não são recalculados.',
+        'Se houver total manual armazenado, ele é ignorado enquanto esta opção estiver marcada.'
+      ]);
+    } else {
+      html += '<div class="sim-grid" style="margin-top:10px">' +
+        campoNumero('Total de convocados da T1', 't1.total', estado.total,
+          { min: 1, max: limite, dica: 'O total é repartido pelos percentuais acima com arredondamento comercial; a ampla absorve o resíduo. Informe um valor maior que zero.' }) +
+        '</div>';
+      if (legado) {
+        html += alerta('info', 'Modo legado preservado', [
+          'Este cenário foi salvo sem configuração de T1. Nada muda até você marcar a opção ou informar o total manual.'
+        ]);
+      }
+    }
+    return html + '</div>';
   }
 
   function renderConfigSecao() {
@@ -516,6 +587,7 @@
       '<button type="button" class="sim-btn" data-acao="ir-criterio">Entender o critério</button>' +
       '</div></div>';
 
+    html += renderT1Secao(E.normalizarConfig(cfg), d);
     html += renderTurmasSecao(E.normalizarConfig(cfg));
 
     html += '<div class="sim-card" id="sim-cr-card"><h3>Nova convocação — Cadastro de Reserva</h3>' +
@@ -553,13 +625,18 @@
   }
 
   /** Prévia das cotas por turma usando exatamente o planejamento do motor. */
-  function atualizarPreviewTurmas(cfg, base) {
+  function atualizarPreviewTurmas(cfg, base, opcoes) {
     var box = document.getElementById('sim-preview-turmas');
     if (!box) return;
     if (!base) { box.innerHTML = ''; return; }
+    opcoes = opcoes || {};
+    var primeiro = opcoes.primeiro != null ? opcoes.primeiro : (cfg.modo === 'A' ? 2 : 1);
     var divisao;
     try {
-      divisao = E.planejarTurmas(cfg, base, cfg.modo === 'A' ? 2 : 1);
+      divisao = E.planejarTurmas(cfg, base, primeiro, {
+        quantidade: opcoes.quantidade,
+        planejamento: opcoes.planejamento
+      });
     } catch (e) {
       box.innerHTML = alerta('erro', 'Prévia por turma', e && e.message ? e.message : 'Não foi possível calcular as turmas.');
       return;
@@ -568,7 +645,11 @@
       '<th>Turma</th><th>Origem das cotas</th><th class="n">Planejado</th><th class="n">Ofertado</th>' +
       '<th class="n">AD</th><th class="n">NEG</th><th class="n">PCD</th></tr></thead><tbody>';
     divisao.turmas.forEach(function (t) {
-      html += '<tr><td><b>T' + t.numero + '</b></td><td>' + esc(E.origemTurma(t, cfg) || '—') + '</td>' +
+      var origem = E.origemTurma(t, cfg);
+      if (opcoes.planejamento === 'por-saldo' && t.forma === 'percentual') {
+        origem = base.origem || 'saldo real por modalidade após a T1 + percentuais';
+      }
+      html += '<tr><td><b>T' + t.numero + '</b></td><td>' + esc(origem || '—') + '</td>' +
         '<td class="n">' + fmt(t.planejado) + '</td><td class="n">' + fmt(t.total) + '</td>' +
         '<td class="n">' + fmt(t.vagas.AD) + '</td><td class="n">' + fmt(t.vagas.NEG) + '</td>' +
         '<td class="n">' + fmt(t.vagas.PCD) + '</td></tr>';
@@ -584,30 +665,64 @@
     var d = cidadeAtual();
     var cfg = E.normalizarConfig(App.cenario.config);
     var limites = limitesDisponiveis(d, App.cenario.modo);
-    var validacao = E.validarConfig(cfg);
+    var validacao = E.validarConfig(cfg, { vagasOficiais: d.vagas });
     if (!validacao.ok) {
       box.innerHTML = alerta('erro', 'Configuração inválida', validacao.erros);
       atualizarPreviewTurmas(cfg, null);
       return;
     }
+    var estado = E.estadoT1(cfg);
+    var t1Info = null;
     var livre = cfg.modo === 'B' && cfg.totalVagas > 0;
     var base;
-    if (cfg.modo === 'A') base = E.calcularPlanoPorSaldo(cfg, { vagasDisponiveis: limites });
-    else if (livre) base = E.calcularVagasPorModalidade(cfg);
-    else base = E.calcularVagasPorModalidade(cfg, { vagasDisponiveis: limites });
-    var detalheNEG = cfg.modo === 'A'
+    var opcoesTurmas = null;
+    if (cfg.modo === 'B' && estado.estado !== 'legado') {
+      try {
+        t1Info = baseAposT1(cfg, d);
+      } catch (e) {
+        box.innerHTML = alerta('erro', 'Prévia da T1', e && e.message ? e.message : 'Não foi possível calcular a T1.');
+        atualizarPreviewTurmas(cfg, null);
+        return;
+      }
+      base = t1Info.base;
+      opcoesTurmas = {
+        primeiro: 2,
+        quantidade: Math.max(0, cfg.quantidadeTurmas - 1),
+        planejamento: 'por-saldo'
+      };
+    } else if (cfg.modo === 'A') {
+      base = E.calcularPlanoPorSaldo(cfg, { vagasDisponiveis: limites });
+    } else if (livre) {
+      base = E.calcularVagasPorModalidade(cfg);
+    } else {
+      base = E.calcularVagasPorModalidade(cfg, { vagasDisponiveis: limites });
+    }
+    var porSaldo = !!t1Info || cfg.modo === 'A';
+    var detalheNEG = porSaldo
       ? ' · Negros: ' + fmt(base.NEG) + ' (saldo real)'
       : ' · Negros: ' + fmt(base.NEG) + ' (' + pct(base.percentuais.negros) + ' do total)';
-    var detalhePCD = cfg.modo === 'A'
+    var detalhePCD = porSaldo
       ? ' · PcD: ' + fmt(base.PCD) + ' (saldo real)'
       : ' · PcD: ' + fmt(base.PCD) + ' (' + pct(base.percentuais.pcd) + ' do total)';
-    var inicio = livre
-      ? 'Total informado: ' + fmt(cfg.totalVagas)
-      : (cfg.modo === 'A' ? 'Ampla informada: ' : 'Ampla informada (legado): ') + fmt(base.AD);
-    box.innerHTML = alerta('ok', 'Plano calculado',
-      inicio + ' · Ampla: ' + fmt(base.AD) + detalheNEG + detalhePCD + ' · Total das modalidades: ' + fmt(base.total) +
-      (base.avisos.length ? ' · ' + base.avisos.join(' ') : ''));
-    atualizarPreviewTurmas(cfg, base);
+    var inicio;
+    if (t1Info) {
+      var planejadoT1 = estado.estado === 'oficial'
+        ? E.inteiro(t1Info.t1.resumo && t1Info.t1.resumo.totalVagasPlano, E.inteiro(t1Info.t1.resumo && t1Info.t1.resumo.totalConvocados, 0))
+        : E.inteiro(estado.total, 0);
+      inicio = 'T1 ' + (estado.estado === 'oficial' ? 'oficial' : 'manual') + ': ' +
+        fmt(E.inteiro(t1Info.t1.resumo && t1Info.t1.resumo.totalConvocados, 0)) + ' efetivo(s) de ' +
+        fmt(planejadoT1) + ' planejado(s) · Saldo real pós-T1: AD ' + fmt(base.AD) +
+        ' / NEG ' + fmt(base.NEG) + ' / PCD ' + fmt(base.PCD);
+    } else {
+      inicio = livre
+        ? 'Total informado: ' + fmt(cfg.totalVagas)
+        : (cfg.modo === 'A' ? 'Ampla informada: ' : 'Ampla informada (legado): ') + fmt(base.AD);
+    }
+    var texto = inicio + ' · Ampla: ' + fmt(base.AD) + detalheNEG + detalhePCD +
+      ' · Total das modalidades: ' + fmt(base.total) +
+      (base.avisos.length ? ' · ' + base.avisos.join(' ') : '');
+    box.innerHTML = alerta('ok', 'Plano calculado', texto);
+    atualizarPreviewTurmas(cfg, base, opcoesTurmas);
   }
 
   function atualizarPreviewCR() {
@@ -794,6 +909,7 @@
     c.convocacoes.forEach(function (conv, i) {
       var r = conv.resumo && conv.resumo.porModalidade || {};
       var oficial = conv.tipo === 'T1_OFICIAL';
+      var t1Manual = conv.tipo === 'T1_MANUAL';
       var ehCR = conv.tipo === 'CR';
       // Apenas a opção efetivamente selecionada recebe destaque; o modo
       // acumulado tem seu próprio botão no final da lista.
@@ -804,8 +920,8 @@
         '<button type="button" class="sim-btn pequeno' + (ativo ? ' primario' : '') +
         '" data-acao="ver-conv" data-conv="' + i + '">' + esc(conv.rotulo || conv.nome || ('T' + (i + 1))) +
         '</button> ' + esc(conv.nome || conv.rotulo) + ' ' +
-        '<span class="sim-badge ' + (oficial ? 'oficial' : ehCR ? 'rem' : 'ok') + '">' +
-        (oficial ? 'Oficial' : ehCR ? 'CR-1' : 'Simulada') + '</span>' +
+        '<span class="sim-badge ' + (oficial || t1Manual ? 'oficial' : ehCR ? 'rem' : 'ok') + '">' +
+        (oficial ? 'Oficial' : t1Manual ? 'T1 manual' : ehCR ? 'CR-1' : 'Simulada') + '</span>' +
         '</b><span>' + fmt((conv.alocados || []).length) + ' convocados · ' +
         fmt(r.AD || 0) + ' ampla / ' + fmt(r.NEG || 0) + ' negros / ' + fmt(r.PCD || 0) + ' PcD</span>' +
         resumoPlanejamentoHtml(conv) + '</div></div>';
@@ -1183,9 +1299,12 @@
     alvo[partes[partes.length - 1]] = valor;
   }
 
-  function aplicarCampo(input) {
+  function aplicarCampo(input, sincronizando) {
     var campo = input.getAttribute('data-campo');
     if (!campo || campo === 'modo') return;
+    // Cenário legado: nenhum campo `t1.*` pode ser gravado apenas porque o
+    // formulário foi sincronizado na geração. Só uma interação real cria `t1`.
+    if (sincronizando && campo.indexOf('t1.') === 0 && !App.cenario.config.t1) return;
     var valor = input.type === 'checkbox' ? input.checked
       : input.type === 'number' ? parseFloat(String(input.value).replace(',', '.')) : input.value;
     if (input.type === 'number' && !isFinite(valor)) valor = 0;
@@ -1205,7 +1324,7 @@
     var panel = document.getElementById('painel-simulacao');
     if (!panel) return;
     panel.querySelectorAll('[data-campo]').forEach(function (input) {
-      if (input.getAttribute('data-campo') !== 'modo') aplicarCampo(input);
+      if (input.getAttribute('data-campo') !== 'modo') aplicarCampo(input, true);
     });
   }
 
@@ -1219,17 +1338,37 @@
       toast(validacao.erros.join(' '), 'erro');
       return;
     }
+    // No modo legado pela ampla, o limite oficial só é conhecido aqui; a
+    // criação da T1 manual também o valida e informa erro claro se excedido.
     var crRemovida = E.removerConvocacaoCR(c);
     c.convocacoes = [];
-    if (cfg.modo === 'A') {
-      var t1 = E.criarConvocacaoT1(d.candidatos, { cidade: d.id, planoOficial: d.vagas });
-      E.adicionarConvocacao(c, t1, { numero: 1, nome: 'T1 oficial' });
+    var estado = E.estadoT1(cfg);
+    if (cfg.modo === 'A' || (cfg.modo === 'B' && estado.estado === 'oficial')) {
+      var t1Oficial = E.criarConvocacaoT1(d.candidatos, { cidade: d.id, planoOficial: d.vagas });
+      E.adicionarConvocacao(c, t1Oficial, {
+        numero: 1,
+        nome: 'T1 oficial',
+        rotulo: 'T1 oficial'
+      });
+    } else if (cfg.modo === 'B' && estado.estado === 'manual') {
+      var t1Manual = convocacaoT1(cfg, d);
+      E.adicionarConvocacao(c, t1Manual, { numero: 1, nome: 'T1 manual' });
     }
-    var t1Conv = c.convocacoes.filter(function (conv) { return conv.tipo === 'T1_OFICIAL'; })[0] || null;
-    var resultado = E.gerarSimulacao(d.candidatos, cfg, {
-      t1: t1Conv,
-      vagasOficiais: d.vagas
-    });
+    var t1Conv = c.convocacoes.filter(function (conv) {
+      return conv.tipo === 'T1_OFICIAL' || conv.tipo === 'T1_MANUAL';
+    })[0] || null;
+    var resultado;
+    try {
+      resultado = E.gerarSimulacao(d.candidatos, cfg, {
+        t1: t1Conv,
+        vagasOficiais: d.vagas
+      });
+    } catch (e) {
+      // Não deixa o cenário pela metade se a T1 configurada for inconsistente.
+      c.convocacoes = crRemovida.concat(c.convocacoes);
+      toast(e && e.message ? e.message : 'Não foi possível gerar a simulação.', 'erro');
+      return;
+    }
     resultado.convocacoes.forEach(function (conv) {
       E.adicionarConvocacao(c, conv, { nome: conv.rotulo });
     });
@@ -1238,7 +1377,7 @@
     App.aba = 'resultados';
     persistirAtivo();
     render();
-    toast('Simulação gerada: ' + resultado.convocacoes.length + ' turma(s) simulada(s).' +
+    toast('Simulação gerada: ' + c.convocacoes.length + ' convocação(ões), incluindo a T1 quando configurada.' +
       (crRemovida.length ? ' CR-1 removida; adicione-a novamente se desejar.' : ''), 'ok');
   }
 
@@ -1247,7 +1386,7 @@
     var c = App.cenario;
     var d = cidadeAtual();
     var cfg = E.normalizarConfig(c.config);
-    var validacao = E.validarConfig(cfg);
+    var validacao = E.validarConfig(cfg, { vagasOficiais: d.vagas });
     if (!validacao.ok) {
       toast(validacao.erros.join(' '), 'erro');
       return;
@@ -1441,6 +1580,7 @@
     if (campo === 'modo') { trocarModo(t.value); return; }
     if (campo) {
       aplicarCampo(t);
+      if (campo === 't1.usarOficial') { render(); return; }
       if (campo === 'quantidadeTurmas') E.removerTurmasExcluidas(App.cenario.config);
       if (campo === 'quantidadeTurmas' || /^turmas\.\d+\.forma$/.test(campo)) atualizarListaTurmas();
       atualizarPreviewConfig();
@@ -1504,13 +1644,17 @@
   /** Confirmação antes de descartar ajustes e/ou resultados ao trocar contexto. */
   function confirmarDescarte(acao, c) {
     var comConvocacoes = (c.convocacoes || []).length > 0;
-    var comAjustes = temAjustesTurmas(c.config);
+    // A T1 oficial é o padrão dos cenários novos; só a configuração manual é
+    // tratada como ajuste a ser confirmado na troca de modo ou cidade.
+    var comT1Manual = !!(c.config && c.config.t1 && !c.config.t1.usarOficial);
+    var comAjustes = temAjustesTurmas(c.config) || comT1Manual;
     if (!comConvocacoes && !comAjustes) return true;
     var frases = [];
     if (comAjustes) {
       frases.push(comConvocacoes
         ? 'As configurações individuais de turmas e as convocações geradas serão descartadas.'
         : 'As configurações individuais de turmas deste cenário serão descartadas.');
+      if (comT1Manual) frases.push('A configuração manual da T1 deste cenário será descartada.');
     } else {
       frases.push('Todas as convocações deste cenário serão removidas.');
     }

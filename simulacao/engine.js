@@ -218,11 +218,33 @@
     });
   }
 
+  /**
+   * Configuração da T1 no Modo B. Ausência (`config.t1` inexistente) significa
+   * comportamento legado e nunca é convertida automaticamente em T1 oficial.
+   * A flag `usarOficial` prevalece sobre `total`, que é ignorado quando a T1
+   * oficial está selecionada.
+   */
+  function normalizarT1(t1) {
+    if (!t1 || typeof t1 !== 'object') return null;
+    return {
+      usarOficial: t1.usarOficial === true,
+      total: inteiro(t1.total, 0)
+    };
+  }
+
+  /** Estado efetivo da T1: legado, oficial ou manual. */
+  function estadoT1(config) {
+    var cfg = normalizarConfig(config);
+    if (!cfg.t1) return { estado: 'legado', usarOficial: false, total: 0 };
+    if (cfg.t1.usarOficial) return { estado: 'oficial', usarOficial: true, total: 0 };
+    return { estado: 'manual', usarOficial: false, total: inteiro(cfg.t1.total, 0) };
+  }
+
   function normalizarConfig(config) {
     config = config || {};
     removerTurmasExcluidas(config);
     var p = config.percentuais || {};
-    return {
+    var out = {
       cidade: config.cidade || null,
       modo: config.modo === 'A' ? 'A' : 'B',
       quantidadeTurmas: inteiro(config.quantidadeTurmas != null ? config.quantidadeTurmas : config.turmas, 1),
@@ -238,9 +260,13 @@
       turmas: normalizarTurmas(config.turmas),
       observacao: config.observacao || ''
     };
+    var t1 = normalizarT1(config.t1);
+    if (t1) out.t1 = t1;
+    return out;
   }
 
-  function validarConfig(config) {
+  function validarConfig(config, opcoes) {
+    opcoes = opcoes || {};
     var cfg = normalizarConfig(config);
     var erros = validarPercentuais(cfg.percentuais);
     var avisos = [];
@@ -264,6 +290,23 @@
         erros.push('T' + numero + ': informe um total de convocados maior que zero na Opção B (ou volte à Opção A).');
       }
     });
+    // A T1 configurável existe somente no Modo B. No Modo A o campo é ignorado,
+    // preservando integralmente o fluxo oficial.
+    if (cfg.modo === 'B' && cfg.t1 && !cfg.t1.usarOficial) {
+      var totalT1 = inteiro(cfg.t1.total, 0);
+      if (totalT1 <= 0) {
+        erros.push('T1 manual: informe um total de convocados maior que zero.');
+      }
+      var limiteT1 = 0;
+      if (cfg.totalVagas > 0) limiteT1 = cfg.totalVagas;
+      else if (opcoes.vagasOficiais) {
+        var v = opcoes.vagasOficiais;
+        limiteT1 = inteiro(v.total, 0) || (inteiro(v.AD, 0) + inteiro(v.NEG, 0) + inteiro(v.PCD, 0));
+      }
+      if (totalT1 > 0 && limiteT1 > 0 && totalT1 > limiteT1) {
+        erros.push('T1 manual: o total informado (' + totalT1 + ') não pode ultrapassar o limite disponível (' + limiteT1 + ').');
+      }
+    }
     return { ok: erros.length === 0, erros: erros, avisos: avisos, config: cfg };
   }
 
@@ -488,18 +531,23 @@
    * total de convocados (repartido por distribuirSegmentos, o mesmo
    * arredondamento comercial) ou herdar o saldo real como turma de encerramento.
    */
-  function planejarTurmas(config, base, primeiro) {
+  function planejarTurmas(config, base, primeiro, opcoes) {
+    opcoes = opcoes || {};
     var cfg = normalizarConfig(config);
-    var q = cfg.quantidadeTurmas;
+    // `opcoes.quantidade` permite ao Modo B com T1 configurada planejar apenas
+    // T2 em diante, sem alterar a faixa de configurações salva no cenário.
+    var q = opcoes.quantidade != null ? Math.max(0, inteiro(opcoes.quantidade, 0)) : cfg.quantidadeTurmas;
     var primeiroNumero = inteiro(primeiro, cfg.modo === 'A' ? 2 : 1);
+    if (q <= 0) return { turmas: [], avisos: [], personalizado: false };
     var vagasBase = {
       AD: Math.max(0, inteiro(base && base.AD, 0)),
       NEG: Math.max(0, inteiro(base && base.NEG, 0)),
       PCD: Math.max(0, inteiro(base && base.PCD, 0))
     };
 
+    var usarPorSaldo = cfg.modo === 'A' || opcoes.planejamento === 'por-saldo';
     if (!temConfigTurmas(cfg, primeiroNumero, q)) {
-      var legado = cfg.modo === 'A'
+      var legado = usarPorSaldo
         ? distribuirTurmasPorSaldo(vagasBase, q, cfg.percentuais)
         : distribuirTurmasPorModalidade(vagasBase, q);
       return {
@@ -576,7 +624,9 @@
     var historico = null;
     var historicoSaldo = null;
     if (cfg.modo === 'B') {
-      historico = distribuirTurmasPorModalidade(vagasBase, q).turmas;
+      historico = usarPorSaldo
+        ? distribuirTurmasPorSaldo(vagasBase, q, cfg.percentuais).turmas
+        : distribuirTurmasPorModalidade(vagasBase, q).turmas;
       var temFechamento = info.some(function (x) { return x.fecha; });
       if (!temFechamento) {
         var indices = [];
@@ -821,14 +871,16 @@
     var convocacoes = (cenario && cenario.convocacoes) || [];
     var cfg = normalizarConfig((cenario && cenario.config) || opcoes.config || {});
     var totais = { AD: 0, NEG: 0, PCD: 0 };
-    var oficial = convocacoes.filter(function (conv) { return conv && conv.tipo === 'T1_OFICIAL'; })[0] || null;
+    var t1Conv = convocacoes.filter(function (conv) {
+      return conv && (conv.tipo === 'T1_OFICIAL' || conv.tipo === 'T1_MANUAL');
+    })[0] || null;
 
-    if (oficial && opcoes.vagasOficiais) {
+    if (t1Conv && opcoes.vagasOficiais) {
       ORDEM_MODALIDADES.forEach(function (id) {
         totais[id] = Math.max(0, inteiro(opcoes.vagasOficiais[id], 0));
       });
-    } else if (oficial && oficial.plano) {
-      (oficial.plano.segments || []).forEach(function (s) {
+    } else if (t1Conv && t1Conv.tipo === 'T1_OFICIAL' && t1Conv.plano) {
+      (t1Conv.plano.segments || []).forEach(function (s) {
         if (totais[s.id] != null) totais[s.id] = Math.max(0, inteiro(s.vagas, 0));
       });
     } else if (cfg.modo === 'B' && cfg.totalVagas > 0) {
@@ -1517,14 +1569,124 @@
   }
 
   /**
+   * Modo B com T1 configurada: as turmas seguintes usam o saldo real por
+   * modalidade, sem derivar NEG/PCD da ampla e sem reaplicar o total global.
+   */
+  function planoPorSaldoReal(config, saldo, estado) {
+    var cfg = normalizarConfig(config);
+    var s = {
+      AD: Math.max(0, inteiro(saldo && saldo.AD, 0)),
+      NEG: Math.max(0, inteiro(saldo && saldo.NEG, 0)),
+      PCD: Math.max(0, inteiro(saldo && saldo.PCD, 0))
+    };
+    var rotuloT1 = estado && estado.estado === 'oficial' ? 'T1 oficial' : 'T1 manual';
+    return {
+      AD: s.AD,
+      NEG: s.NEG,
+      PCD: s.PCD,
+      total: s.AD + s.NEG + s.PCD,
+      percentuais: cfg.percentuais,
+      config: cfg,
+      limites: { AD: s.AD, NEG: s.NEG, PCD: s.PCD },
+      saldo: s,
+      origem: 'saldo-real-t1',
+      avisos: [
+        'Modo B: ' + rotuloT1 + ' preservada; T2 em diante usam o saldo real por modalidade (' +
+          s.AD + '/' + s.NEG + '/' + s.PCD + '), sem derivar as reservas da ampla.'
+      ]
+    };
+  }
+
+  /**
+   * Convocação 1 manual do Modo B. O total informado é repartido por
+   * `distribuirSegmentos` (arredondamento comercial; a ampla absorve o
+   * resíduo) e alocado uma única vez pela classificação geral já vigente.
+   */
+  function criarConvocacaoT1Manual(candidatos, config, opcoes) {
+    opcoes = opcoes || {};
+    var cfg = normalizarConfig(config);
+    var estado = estadoT1(cfg);
+    var total = inteiro(opcoes.total != null ? opcoes.total : estado.total, 0);
+    var cfgValidacao = Object.assign({}, cfg, {
+      t1: { usarOficial: false, total: total }
+    });
+    var validacao = validarConfig(cfgValidacao, { vagasOficiais: opcoes.vagasOficiais });
+    if (!validacao.ok) {
+      var err = new Error(validacao.erros.join(' '));
+      err.erros = validacao.erros;
+      throw err;
+    }
+    var partes = distribuirSegmentos(total, cfg.percentuais, 'comercial');
+    var vagas = { AD: partes[0], NEG: partes[1], PCD: partes[2] };
+    var segments = ORDEM_MODALIDADES.map(function (id) {
+      var m = MODALIDADES[id];
+      return {
+        id: id, nome: m.nome, curto: m.curto, cor: m.cor,
+        percentual: id === 'AD' ? cfg.percentuais.ampla : id === 'NEG' ? cfg.percentuais.negros : cfg.percentuais.pcd,
+        vagas: vagas[id], preenchidas: 0, vagasNaoPreenchidas: 0
+      };
+    });
+    var plano = {
+      vagasTotais: total,
+      percentuais: copiar(cfg.percentuais),
+      segments: segments,
+      origemSegmentos: 'total manual da T1 + percentuais (arredondamento comercial; ampla absorve o resíduo)',
+      avisos: [
+        'T1 manual: ' + total + ' convocado(s) repartido(s) por ' +
+          cfg.percentuais.ampla + '%/' + cfg.percentuais.negros + '%/' + cfg.percentuais.pcd +
+          '% com arredondamento comercial (AD ' + vagas.AD + ' / NEG ' + vagas.NEG + ' / PCD ' + vagas.PCD + ').'
+      ]
+    };
+    var resultado = executarConvocacao(candidatos, cfg, {
+      jaAlocados: opcoes.jaAlocados || [],
+      plano: plano,
+      cotas: [vagas],
+      rotuloBase: null,
+      rotulo: 'T1 manual'
+    });
+    resultado.tipo = 'T1_MANUAL';
+    resultado.nome = 'T1 manual';
+    resultado.rotulo = 'T1 manual';
+    resultado.alocados.forEach(function (a) {
+      a.turma = 1;
+      a.turmaRotulo = 'T1 manual';
+    });
+    resultado.turmas.forEach(function (t, i) {
+      t.numero = i + 1;
+      t.rotulo = 'T1 manual';
+      t.candidatos.forEach(function (a) {
+        a.turma = i + 1;
+        a.turmaRotulo = 'T1 manual';
+      });
+    });
+    var avisosEfetivo = avisoConvocacaoTurma({ numero: 1, planejado: total }, resultado);
+    resultado.avisos = resultado.avisos.concat(avisosEfetivo);
+    resultado.planejamento = {
+      rotulo: 'T1 manual',
+      numero: 1,
+      forma: 'manual',
+      finalizar: false,
+      origem: plano.origemSegmentos,
+      planejado: total,
+      ofertado: total,
+      efetivo: inteiro(resultado.resumo.totalConvocados, 0),
+      porModalidade: copiar(vagas),
+      avisos: avisosEfetivo.slice(),
+      encerramento: false
+    };
+    return resultado;
+  }
+
+  /**
    * Gera todas as turmas simuladas de uma vez.
    * Modo A: T1 oficial + T2... (as turmas configuradas são adicionais à T1).
-   * Modo B: T1, T2... simuladas desde a primeira convocação.
+   * Modo B: T1, T2... simuladas desde a primeira convocação; com T1
+   * configurada, a T1 é uma convocação própria e o resto usa o saldo real.
    */
   function gerarSimulacao(candidatos, config, opcoes) {
     opcoes = opcoes || {};
     var cfg = normalizarConfig(config);
-    var validacao = validarConfig(cfg);
+    var validacao = validarConfig(cfg, opcoes);
     if (!validacao.ok) {
       var erro = new Error(validacao.erros.join(' '));
       erro.erros = validacao.erros;
@@ -1535,6 +1697,19 @@
     if (t1) (t1.alocados || []).forEach(function (a) { ja.push(a.pedido); });
     (opcoes.jaAlocados || []).forEach(function (p) { ja.push(p); });
 
+    var estado = estadoT1(cfg);
+    // Novo ramo do Modo B: a T1 é uma convocação própria (oficial ou manual) e
+    // as demais turmas partem do saldo real por modalidade, preservando ainda
+    // uma única alocação global dos candidatos restantes.
+    var t1Configurada = cfg.modo === 'B' && estado.estado !== 'legado';
+    if (t1Configurada) {
+      var tipoEsperado = estado.estado === 'oficial' ? 'T1_OFICIAL' : 'T1_MANUAL';
+      if (!t1) throw new Error('T1 ' + estado.estado + ' configurada: a convocação da T1 deve ser gerada antes da simulação.');
+      if (t1.tipo !== tipoEsperado) {
+        throw new Error('A configuração da T1 (' + estado.estado + ') exige uma convocação do tipo ' + tipoEsperado + '.');
+      }
+    }
+
     // Modo B livre: o total informado substitui as vagas do edital como limite.
     var livre = cfg.modo === 'B' && cfg.totalVagas > 0;
     var disponiveis;
@@ -1544,16 +1719,30 @@
     else disponiveis = opcoes.vagasOficiais || {};
 
     var base;
-    if (cfg.modo === 'A') {
-      base = calcularPlanoPorSaldo(cfg, { vagasDisponiveis: disponiveis });
+    var primeiro;
+    var divisao;
+    if (t1Configurada) {
+      // Saldo efetivo: a T1 pode ter tido remanejamentos 71/76, por isso as
+      // cotas planejadas não podem servir de base para as turmas seguintes.
+      var saldoT1 = vagasRestantes(opcoes.vagasOficiais || {}, [t1]);
+      base = planoPorSaldoReal(cfg, saldoT1, estado);
+      primeiro = 2;
+      divisao = planejarTurmas(cfg, base, 2, {
+        quantidade: Math.max(0, cfg.quantidadeTurmas - 1),
+        planejamento: 'por-saldo'
+      });
     } else {
-      base = calcularVagasPorModalidade(cfg, { vagasDisponiveis: disponiveis });
+      if (cfg.modo === 'A') {
+        base = calcularPlanoPorSaldo(cfg, { vagasDisponiveis: disponiveis });
+      } else {
+        base = calcularVagasPorModalidade(cfg, { vagasDisponiveis: disponiveis });
+      }
+      primeiro = cfg.modo === 'A' ? 2 : 1;
+      // O planejamento usa exatamente as funções históricas quando não há
+      // configuração individual; com configuração, preserva os saldos e o
+      // arredondamento comercial já adotados.
+      divisao = planejarTurmas(cfg, base, primeiro);
     }
-    var primeiro = cfg.modo === 'A' ? 2 : 1;
-    // O planejamento usa exatamente as funções históricas quando não há
-    // configuração individual; com configuração, preserva os saldos e o
-    // arredondamento comercial já adotados.
-    var divisao = planejarTurmas(cfg, base, primeiro);
     // Avisos por turma já são anexados à própria convocação; aqui ficam apenas
     // os avisos gerais, para não repetir a mesma mensagem em várias linhas.
     var avisosGlobais = divisao.avisos.filter(function (texto) { return !/^T\d+:/.test(texto); });
@@ -1566,7 +1755,9 @@
         numero: t.numero,
         forma: t.forma,
         finalizar: !!t.finalizar,
-        origem: origemTurma(t, cfg),
+        origem: (t1Configurada && t.forma === 'percentual' && base.origem)
+          ? base.origem
+          : origemTurma(t, cfg),
         planejado: inteiro(t.planejado, 0),
         ofertado: inteiro(t.total, 0),
         efetivo: inteiro(efetivo, 0),
@@ -1620,9 +1811,11 @@
       // refazer `alocar` por turma reinicia o corte da ampla (255 em vez de
       // 510, por exemplo), desloca negros da ampla para a reserva e faz
       // convocados da chamada única desaparecerem no resultado acumulado.
-      var origemSegmentos = cfg.totalVagas > 0
-        ? 'total informado + percentuais (arredondamento comercial)'
-        : 'ampla informada + percentuais';
+      var origemSegmentos = t1Configurada
+        ? 'saldo real por modalidade após a T1 + percentuais nas turmas seguintes'
+        : (cfg.totalVagas > 0
+          ? 'total informado + percentuais (arredondamento comercial)'
+          : 'ampla informada + percentuais');
       function segmentos(vagas) {
         return ORDEM_MODALIDADES.map(function (id) {
           var m = MODALIDADES[id];
@@ -1648,13 +1841,28 @@
         excluirDesistentes: true,
         permitirRemanescente: true
       });
-      var reparticao = temConfigTurmas(cfg, primeiro, cfg.quantidadeTurmas)
-        ? dividirTurmasRespeitandoPlanos(alocacaoGlobal.alocados, divisao.turmas)
-        : dividirTurmas(
+      var quantidadeReparticao = t1Configurada
+        ? Math.max(0, cfg.quantidadeTurmas - 1)
+        : cfg.quantidadeTurmas;
+      var reparticao;
+      if (!divisao.turmas.length) {
+        reparticao = {
+          turmas: [],
+          cotas: [],
+          semTurma: alocacaoGlobal.alocados.slice(),
+          avisos: alocacaoGlobal.alocados.length
+            ? ['Não há turmas configuradas após a T1 para receber o saldo restante.']
+            : []
+        };
+      } else if (temConfigTurmas(cfg, primeiro, quantidadeReparticao)) {
+        reparticao = dividirTurmasRespeitandoPlanos(alocacaoGlobal.alocados, divisao.turmas);
+      } else {
+        reparticao = dividirTurmas(
           alocacaoGlobal.alocados, cfg,
           divisao.turmas.map(function (t) { return t.vagas; }),
           null
         );
+      }
 
       reparticao.turmas.forEach(function (turma, i) {
         var rotulo = 'T' + (primeiro + i);
@@ -1663,7 +1871,9 @@
           t.avisos = (t.avisos || []).concat(turma.avisos);
         }
         var plano = planoDe(t.vagas, t.total);
-        plano.origemSegmentos = origemTurma(t, cfg) || origemSegmentos;
+        plano.origemSegmentos = (t1Configurada && t.forma === 'percentual')
+          ? origemSegmentos
+          : (origemTurma(t, cfg) || origemSegmentos);
         var porModalidade = { AD: 0, NEG: 0, PCD: 0 };
         var porSub = { GERAL: 0, REMANESCENTE: 0, OFICIAL: 0 };
         // posicoesPorSegmento soma o acumulado das turmas anteriores; por isso
@@ -1906,7 +2116,7 @@
         convocacoesCR++;
         return;
       }
-      if (c.tipo === 'T1_OFICIAL') totalVagas += (c.alocados || []).length;
+      if (c.tipo === 'T1_OFICIAL' || c.tipo === 'T1_MANUAL') totalVagas += (c.alocados || []).length;
       else totalVagas += (c.plano && c.plano.vagasTotais) || (c.config && c.config.vagasTotais) || 0;
     });
     Object.keys(mapa).forEach(function (k) {
@@ -1945,7 +2155,7 @@
     var cr = { AD: 0, NEG: 0, PCD: 0 };
     var ja = {};
     (opcoes.convocacoes || []).forEach(function (conv) {
-      var destino = conv.tipo === 'T1_OFICIAL' ? t1 : conv.tipo === 'CR' ? cr : simuladas;
+      var destino = (conv.tipo === 'T1_OFICIAL' || conv.tipo === 'T1_MANUAL') ? t1 : conv.tipo === 'CR' ? cr : simuladas;
       (conv.alocados || []).forEach(function (a) {
         if (destino[a.modalidade] != null) destino[a.modalidade]++;
         ja[String(a.pedido)] = true;
@@ -1975,7 +2185,7 @@
     var porTurma = [];
     var porCR = [];
     (opcoes.convocacoes || []).forEach(function (conv) {
-      if (conv.tipo === 'T1_OFICIAL') return;
+      if (conv.tipo === 'T1_OFICIAL' || conv.tipo === 'T1_MANUAL') return;
       if (conv.tipo === 'CR') {
         (conv.alocados || []).forEach(function (a) {
           if (acumCR[a.modalidade] != null) acumCR[a.modalidade]++;
@@ -2110,10 +2320,12 @@
     cenario.convocacoes = cenario.convocacoes || [];
     meta = meta || {};
     var numero = meta.numero || (cenario.convocacoes.length + 1);
+    var rotuloPadrao = resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial'
+      : resultado.tipo === 'T1_MANUAL' ? 'T1 manual' : ('T' + numero);
     var conv = {
       numero: numero,
-      nome: meta.nome || resultado.nome || (resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial' : 'Convocação ' + numero),
-      rotulo: resultado.rotulo || (resultado.tipo === 'T1_OFICIAL' ? 'T1 oficial' : ('T' + numero)),
+      nome: meta.nome || resultado.nome || rotuloPadrao,
+      rotulo: resultado.rotulo || rotuloPadrao,
       tipo: resultado.tipo || 'SIMULADA',
       criadoEm: meta.criadoEm || new Date().toISOString(),
       config: copiar(resultado.config || {}),
@@ -2202,7 +2414,9 @@
         // Convocação extra: não reduz o saldo das vagas do edital.
         return;
       }
-      if (conv.tipo === 'T1_OFICIAL') {
+      if (conv.tipo === 'T1_OFICIAL' || conv.tipo === 'T1_MANUAL') {
+        // T1 manual também pode ter remanejamento 71/76: o saldo das turmas
+        // seguintes deve usar a alocação efetiva, não as cotas planejadas.
         (conv.alocados || []).forEach(function (a) {
           if (usadas[a.modalidade] != null) usadas[a.modalidade]++;
         });
@@ -2232,6 +2446,7 @@
     distribuirSegmentos: distribuirSegmentos,
     validarPercentuais: validarPercentuais,
     normalizarConfig: normalizarConfig,
+    estadoT1: estadoT1,
     validarConfig: validarConfig,
     normalizarTurmas: normalizarTurmas,
     removerTurmasExcluidas: removerTurmasExcluidas,
@@ -2241,6 +2456,7 @@
     origemTurma: origemTurma,
     calcularVagasPorModalidade: calcularVagasPorModalidade,
     calcularPlanoPorSaldo: calcularPlanoPorSaldo,
+    planoPorSaldoReal: planoPorSaldoReal,
     distribuirTurmasPorModalidade: distribuirTurmasPorModalidade,
     distribuirTurmasPorSaldo: distribuirTurmasPorSaldo,
     ordenarCandidatos: ordenarCandidatos,
@@ -2259,6 +2475,7 @@
     dividirTurmasRespeitandoPlanos: dividirTurmasRespeitandoPlanos,
     executarConvocacao: executarConvocacao,
     criarConvocacaoT1: criarConvocacaoT1,
+    criarConvocacaoT1Manual: criarConvocacaoT1Manual,
     gerarSimulacao: gerarSimulacao,
     normalizarVagasCR: normalizarVagasCR,
     gerarConvocacaoCR: gerarConvocacaoCR,
