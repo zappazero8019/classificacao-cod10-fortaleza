@@ -400,41 +400,60 @@
 
   function renderExplicacaoConvocacaoSecao() {
     var html = '<div class="sim-card destaque"><h3>Como funciona o critério de convocação?</h3>' +
-      '<p class="sim-sub">Explicação simples do que o simulador faz. Os números de referência (75% / 20% / 5%) são apenas o ponto de partida: ' +
-      'o simulador sempre usa os percentuais definidos na configuração atual do cenário.</p>' +
-      '<h4>1. Distribuição das vagas</h4>' +
-      '<p>Na configuração de referência, cada 100 vagas são repartidas assim:</p>' +
+      '<p class="sim-sub">Esta é a metodologia desta simulação. A proporção aproximada de referência ' +
+      '(75% / 20% / 5%) é uma premissa metodológica de projeção, baseada na distribuição dos blocos publicados ' +
+      'na T1 oficial de Fortaleza. Ela não garante que a Administração adotará obrigatoriamente ' +
+      'essa distribuição nas próximas convocações; os percentuais efetivamente usados vêm da configuração atual do cenário.</p>' +
+      '<h4>1. Proporção de referência por segmento</h4>' +
       '<p class="sim-inline"><span class="sim-badge ad">AD — Ampla Concorrência — 75%</span>' +
       '<span class="sim-badge neg">NEG — Candidatos Negros — 20%</span>' +
       '<span class="sim-badge pcd">PCD — Pessoas com Deficiência — 5%</span></p>' +
+      '<p class="sim-sub">A T1 oficial serve como referência histórica dessa premissa. A proporção não deve ser confundida com a distribuição efetiva das vagas da T1: a convocação publicada é preservada conforme a vaga indicada, e o bloco de publicação não define, por si só, a modalidade efetiva.</p>' +
+      '<p class="sim-sub">Composição da T1 oficial por bloco publicado: AD 283 (75,47%), NEG 75 (20,00%) e PCD 17 (4,53%); total 375 (100%).</p>' +
+      '<p class="sim-sub">Esses números são os blocos publicados, não as vagas efetivamente consumidas: a modalidade efetiva depende da vaga ocupada. Eles fundamentam a premissa aproximada de 75% / 20% / 5%, sem comprovar que a Administração repetirá essa distribuição.</p>' +
+      '<h4>2. Aplicação da proporção às turmas</h4>' +
+      '<p>A proporção de referência pode orientar a repartição planejada das turmas intermediárias e da T1 manual, conforme o modo de operação e a configuração escolhida. Quando a turma é destinada a completar os saldos restantes, prevalecem os quantitativos efetivamente disponíveis por modalidade. Nas turmas intermediárias e nos rateios com total informado, NEG e PCD usam arredondamento comercial e a ampla absorve o resíduo, fechando exatamente o total planejado:</p>' +
       '<div class="sim-scroll" style="max-height:none"><table class="sim-tabela"><thead><tr>' +
-      '<th>Total de vagas</th><th class="n">AD — 75%</th><th class="n">NEG — 20%</th><th class="n">PCD — 5%</th>' +
+      '<th>Total da turma</th><th class="n">Ampla</th><th class="n">Negros</th><th class="n">PCD</th>' +
       '</tr></thead><tbody>' +
-      '<tr><td>100 vagas</td><td class="n">75</td><td class="n">20</td><td class="n">5</td></tr>' +
-      '<tr><td>20 vagas</td><td class="n">15</td><td class="n">4</td><td class="n">1</td></tr>' +
+      '<tr><td>40</td><td class="n">30</td><td class="n">8</td><td class="n">2</td></tr>' +
+      '<tr><td>75</td><td class="n">56</td><td class="n">15</td><td class="n">4</td></tr>' +
+      '<tr><td>100</td><td class="n">75</td><td class="n">20</td><td class="n">5</td></tr>' +
+      '<tr><td>150</td><td class="n">112</td><td class="n">30</td><td class="n">8</td></tr>' +
       '</tbody></table></div>' +
+      '<p class="sim-sub">Quando a última turma é configurada para completar vagas restantes, ou quando o cenário já parte de uma T1 configurada no Modo B, as turmas seguintes herdam os saldos efetivos por modalidade e podem não seguir a proporção de referência.</p>' +
       '<p class="sim-sub" id="sim-criterio-config-atual"></p>' +
-      '<h4>2. Como a classificação é considerada</h4>' +
+      '<h4>3. Segmento de pertencimento e modalidade efetiva</h4>' +
+      '<ol>' +
+      '<li><b>Composição por segmento de pertencimento:</b> identidade e elegibilidade declaradas na classificação oficial.</li>' +
+      '<li><b>Vagas efetivamente ocupadas:</b> modalidade AD, NEG ou PCD da vaga realmente preenchida.</li>' +
+      '</ol>' +
+      '<p>Um candidato negro com nota suficiente para a ampla continua pertencendo ao segmento negro na análise de composição. Ao ocupar vaga de ampla, porém, não consome vaga reservada NEG e sua vaga efetiva é contabilizada como AD. Portanto, a quantidade de candidatos negros em uma lista não é a quantidade de vagas da reserva NEG. O mesmo princípio se aplica, no que couber, a candidatos PcD convocados pela ampla.</p>' +
+      '<h4>4. Como a classificação é considerada</h4>' +
       '<ol>' +
       '<li>Os candidatos são analisados pela classificação geral, da maior para a menor nota, respeitando os critérios de desempate.</li>' +
-      '<li>A alocação observa as modalidades e prioridades previstas nas regras do simulador.</li>' +
+      '<li>A alocação observa a classificação, a elegibilidade e a modalidade efetiva da vaga.</li>' +
       '<li>Candidatos negros e PcD com classificação suficiente para aprovação pela ampla são convocados pela ampla, sem consumir vaga reservada.</li>' +
       '<li>As vagas reservadas são destinadas aos próximos candidatos elegíveis de cada modalidade.</li>' +
       '<li>Quando falta candidato em uma modalidade, o sistema aplica as regras de remanejamento já existentes e informa as vagas não preenchidas.</li>' +
       '</ol>' +
-      '<h4>3. Percentuais e arredondamento</h4>' +
+      '<h4>5. Percentuais e arredondamento</h4>' +
       '<ul>' +
-      '<li>Os percentuais vêm da configuração atual do cenário; 75% / 20% / 5% é apenas a configuração de referência.</li>' +
+      '<li>Os percentuais efetivamente usados vêm da configuração atual do cenário; 75% / 20% / 5% é a premissa de referência.</li>' +
       '<li>Nas distribuições proporcionais do Modo B, nos rateios entre turmas e na CR-1, NEG e PCD usam arredondamento comercial. No Modo A, NEG e PCD partem dos respectivos saldos reais após a T1 oficial.</li>' +
       '<li>No Modo B livre e na CR-1, a ampla fica com o resíduo e a soma das três modalidades é exatamente o total de vagas. No Modo B legado, a ampla informada serve de referência para calcular NEG e PCD. No Modo A, a ampla respeita o saldo disponível após a T1 oficial.</li>' +
+      '<li>Quando a última turma completa saldos ou quando há T1 configurada no Modo B, prevalecem os saldos efetivos por modalidade, sem reaplicar automaticamente a proporção de referência.</li>' +
       '<li>A convocação extra CR-1 reutiliza os percentuais configurados no cenário e não possui percentuais independentes, sem recalcular T1, T2 ou T3.</li>' +
       '</ul>' +
-      '<h4>4. Modo A e Modo B</h4>' +
+      '<h4>6. Modo A e Modo B</h4>' +
       '<ul>' +
       '<li><b>Modo A:</b> mantém a alocação histórica por turma, preservando a T1 oficial.</li>' +
       '<li><b>Modo B:</b> faz a alocação global e divide os candidatos entre as turmas, preservando a continuidade da classificação.</li>' +
+      '<li>A configuração da T1 no Modo B pode preservar a T1 oficial ou informar uma T1 manual. A premissa percentual não altera essas opções nem as regras de alocação.</li>' +
       '</ul>' +
-      '<h4>5. Distribuição individual por turma (a partir da T2)</h4>' +
+      '<h4>7. Participação das candidatas</h4>' +
+      '<p>O modelo não estabelece uma quarta reserva percentual independente. Os dados oficiais utilizados não permitem identificar esse recorte quantitativamente, e o simulador não infere essa informação pelo nome dos candidatos. Isso é uma limitação dos dados e uma premissa metodológica da simulação, não uma afirmação de regra legal universal.</p>' +
+      '<h4>8. Distribuição individual por turma (a partir da T2)</h4>' +
       '<ul>' +
       '<li><b>Opção A:</b> mantém exatamente a distribuição percentual já usada para aquela turma.</li>' +
       '<li><b>Opção B:</b> você informa apenas o total de convocados da turma; ampla, negros e PcD são repartidos pelos percentuais com arredondamento comercial, respeitando os saldos disponíveis.</li>' +

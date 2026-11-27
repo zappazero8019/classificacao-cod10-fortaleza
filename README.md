@@ -35,41 +35,83 @@ Extensão estática do `index.html` do Simulador SEAS (Código 10 — Socioeduca
 
 ### 2.1 Como funciona o critério de convocação?
 
-Esta seção explica, em linguagem simples, o que o simulador faz. A distribuição **75% / 20% / 5% é a configuração de referência**, não uma regra universal: sempre que você alterar os percentuais na configuração, o simulador passa a usar os novos valores.
+Esta seção descreve, em linguagem simples, a metodologia adotada nesta simulação. A proporção aproximada de **75% para ampla concorrência, 20% para candidatos negros e 5% para pessoas com deficiência (PcD)** é uma **premissa metodológica de projeção**, baseada na distribuição dos blocos publicados na T1 oficial de Fortaleza. Ela orienta os cálculos do simulador, mas **não é garantia de que a Administração adotará obrigatoriamente essa distribuição nas próximas convocações**. Se você alterar os percentuais na configuração, o simulador passa a usar os novos valores.
 
-#### Critério de distribuição das vagas
+#### Proporção de referência por segmento
 
-- **75% — Ampla Concorrência (AD)**
-- **20% — Candidatos Negros (NEG)**
-- **5% — Pessoas com Deficiência (PCD)**
+- **75% — Ampla concorrência (AD)**
+- **20% — Candidatos negros (NEG)**
+- **5% — Pessoas com deficiência (PCD)**
 
-Exemplos na configuração de referência:
+A T1 oficial serve como **referência histórica** dessa premissa. A proporção não deve ser confundida com a distribuição efetiva das vagas da T1: a convocação publicada é preservada conforme a vaga indicada para cada candidato, e o bloco de publicação não define, por si só, a modalidade efetiva.
 
-| Total de vagas | AD — 75% | NEG — 20% | PCD — 5% |
+Composição da T1 oficial por **bloco publicado**, conforme as tabelas oficiais carregadas no projeto:
+
+| Bloco publicado | Quantidade | Percentual aproximado |
+|---|---:|---:|
+| AD | 283 | 75,47% |
+| NEG | 75 | 20,00% |
+| PCD | 17 | 4,53% |
+| Total | 375 | 100% |
+
+Esses números representam os blocos publicados na T1 oficial. Não devem ser interpretados automaticamente como quantidade de vagas efetivamente consumidas em cada modalidade: a modalidade efetiva depende da vaga ocupada por cada candidato. A tabela fundamenta a premissa metodológica aproximada de 75% / 20% / 5%, mas não comprova que a Administração repetirá essa distribuição nas próximas convocações.
+
+#### Aplicação da proporção às turmas
+
+A proporção de referência pode orientar a repartição planejada das turmas intermediárias e da T1 manual, conforme o modo de operação e a configuração escolhida. Quando a turma é destinada a completar os saldos restantes, prevalecem os quantitativos efetivamente disponíveis por modalidade. Nas turmas intermediárias e nos rateios com total informado, NEG e PCD são calculados com arredondamento comercial e a ampla absorve o resíduo, fechando exatamente o total planejado:
+
+| Total da turma | Ampla | Negros | PCD |
 |---:|---:|---:|---:|
+| 40 | 30 | 8 | 2 |
+| 75 | 56 | 15 | 4 |
 | 100 | 75 | 20 | 5 |
-| 20 | 15 | 4 | 1 |
+| 150 | 112 | 30 | 8 |
 
-#### Como funciona a classificação
+Quando a **última turma** é configurada para completar vagas restantes, ou quando o cenário já parte de uma **T1 configurada no Modo B**, as turmas seguintes herdam os **saldos efetivos por modalidade** e podem não seguir a proporção de referência. As seções 2.2, 2.3 e 4 descrevem esses caminhos sem alterar esta premissa.
+
+#### Segmento de pertencimento e modalidade efetiva
+
+Existem duas análises distintas, que não devem ser confundidas:
+
+1. **Composição por segmento de pertencimento dos candidatos** — identidade/elegibilidade declarada na classificação oficial.
+2. **Quantidade de vagas efetivamente ocupadas em cada modalidade** — `AD`, `NEG` ou `PCD`, conforme a vaga realmente preenchida.
+
+Um candidato negro com nota suficiente para ser convocado pela ampla **continua pertencendo ao segmento negro** na análise de composição. Ao ocupar uma vaga de ampla, porém:
+
+- continua contabilizado como candidato negro no segmento de pertencimento;
+- **não consome vaga reservada NEG**;
+- sua vaga efetivamente ocupada é contabilizada como **AD**.
+
+Assim, a quantidade de candidatos negros presentes em uma lista não pode ser lida como quantidade de vagas da reserva NEG. A reserva é debitada somente quando a modalidade efetiva da convocação é `NEG`. O mesmo princípio se aplica, no que couber, a candidatos PcD convocados pela ampla.
+
+#### Como a classificação é considerada
 
 1. Os candidatos são considerados conforme a classificação geral, da maior para a menor nota, respeitando os critérios de desempate.
-2. A alocação observa as modalidades e prioridades previstas nas regras do simulador.
-3. Candidatos negros e PcD que alcançam classificação suficiente para aprovação pela ampla concorrência são convocados pela ampla, sem consumir vagas reservadas.
+2. A alocação observa a classificação, a elegibilidade e a modalidade efetiva da vaga.
+3. Candidatos negros e PcD que alcançam classificação suficiente para a ampla são convocados pela ampla, sem consumir vagas reservadas.
 4. As vagas reservadas são destinadas aos próximos candidatos elegíveis de cada modalidade.
 5. Quando não existem candidatos suficientes em uma modalidade, o sistema aplica as regras de remanejamento já existentes e informa eventuais vagas não preenchidas.
 
 #### Percentuais e arredondamentos
 
-- Os percentuais utilizados são os definidos na configuração atual do cenário; 75% / 20% / 5% é apenas a configuração de referência.
+- Os percentuais efetivamente utilizados vêm da configuração atual do cenário; 75% / 20% / 5% é a premissa de referência.
 - Nas distribuições proporcionais do Modo B, nos rateios entre turmas e na CR-1, NEG e PCD são calculados com arredondamento comercial. No Modo A, NEG e PCD partem dos respectivos saldos reais após a T1 oficial.
 - No Modo B livre e na CR-1, a ampla recebe o quantitativo residual, garantindo que a soma das modalidades corresponda ao total de vagas. No Modo B legado, a ampla informada serve de referência para calcular NEG e PCD. No Modo A, a ampla respeita o saldo disponível após a T1 oficial.
-- Na configuração de referência, os percentuais são 75% / 20% / 5%; em uma configuração diferente, valem os percentuais efetivamente configurados.
+- Quando a última turma completa saldos ou quando há T1 configurada no Modo B, prevalecem os saldos efetivos por modalidade, sem reaplicar automaticamente a proporção de referência.
 - A convocação extra CR-1 reutiliza os percentuais configurados no cenário e não possui percentuais independentes, sem alterar T1, T2 ou T3.
+
+#### Participação feminina
+
+O modelo não estabelece uma quarta reserva percentual independente. Essa é uma **premissa metodológica desta simulação**, não uma afirmação de regra legal universal.
+
+Os dados oficiais utilizados não permitem comprovar quantitativamente a participação feminina, e o simulador não infere essa informação pelo nome dos candidatos. As candidatas continuam participando normalmente da classificação e dos segmentos de concorrência (`AD`, `NEG` ou `PCD`) aos quais pertencem. Trata-se de limitação dos dados e de premissa metodológica, não de uma regra legal universal.
 
 #### Modo A e Modo B
 
 - **Modo A:** mantém a alocação histórica por turma.
 - **Modo B:** realiza a alocação global e divide os candidatos entre as turmas, preservando a continuidade da classificação.
+
+As seções 2.2 e 2.3 detalham esses modos, incluindo T1 oficial e T1 manual. A premissa percentual não altera nenhuma dessas regras.
 
 A mesma explicação está disponível na aba **Critério de convocação** do simulador, acessível pelo menu superior ou pelo botão **Entender o critério** na configuração.
 
