@@ -7,7 +7,7 @@
       "T1 - DOE (t1_doe.json, 375 convocações Fortaleza: 283/75/17)",
       "T2 OFICIAL - Edital nº 12/2026, DOE CE 21/12/2026 pp.184-187 (160 convocações Fortaleza: 120/32/8)"
     ],
-    "metodologia": "Projeção determinística por ordem de classificação dentro de cada lista (geral/negro/pcd), excluindo pedidos já convocados em T1 ou T2 oficial (qualquer segmento). Não usa média simples; ancora no tamanho real observado na T2 oficial e varia ±25% para cenários. Pressupõe manutenção das regras observadas: convocação por segmento com remoção cruzada de já convocados.",
+    "metodologia": "Projeção determinística por ordem de classificação dentro de cada lista (geral/negro/pcd), excluindo pedidos já convocados em T1 ou T2 oficial (qualquer segmento). Não usa média simples; ancora no tamanho real observado na T2 oficial e varia ±25% para cenários. Inclui cenário nominal de preenchimento das 680 vagas. Pressupõe manutenção das regras observadas: convocação por segmento com remoção cruzada de já convocados.",
     "limitacoes": [
       "Não modela desistências futuras, renúncias, reposições individuais ou novas regras administrativas.",
       "Não antecipa mudança no tamanho da turma por ato futuro.",
@@ -88,6 +88,25 @@
       "distancia_ultima_negro_ate_samuel": -5,
       "premissas": "Avanço maior, mantendo 75/20/5; pressupõe turma maior ou reposição acima do observado.",
       "confianca": "baixa-média (exige ampliação não confirmada)"
+    },
+    {
+      "cenario": "RESTANTE_680_NOMINAL",
+      "total_t3": 145,
+      "ampla_t3": 107,
+      "negro_t3": 29,
+      "pcd_t3": 9,
+      "ultima_ampla_geral": 540,
+      "ultima_negro": 175,
+      "ultima_pcd": 46,
+      "acumulado_total": 680,
+      "acumulado_ampla": 510,
+      "acumulado_negro": 136,
+      "acumulado_pcd": 34,
+      "samuel_convocado": "NAO",
+      "samuel_ordem_no_corte_negro": "",
+      "distancia_ultima_negro_ate_samuel": 6,
+      "premissas": "Completa as 680 vagas nominais (510/136/34) descontando T1+T2 já convocados (535). Cenário matemático de preenchimento total das vagas; não é cronograma oficial.",
+      "confianca": "condicional (depende de ato administrativo para completar todas as 680; útil como teto nominal)"
     }
   ]
 }

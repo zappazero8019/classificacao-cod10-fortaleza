@@ -2,3 +2,4 @@
 CONSERVADOR;120;90;24;6;521;170;43;655;493;131;31;NAO;;11;"Menor avanço: ~75% do tamanho da T2 oficial; mesma proporção 75/20/5; sem reposições extras.";"média-baixa (depende de nova turma ocorrer; tamanho menor que T2)"
 PROVAVEL;160;120;32;8;553;178;45;695;523;139;33;NAO;;3;Repete o padrão observado na T2 oficial (160 convocações: 120/32/8).;média (ancorado no tamanho real da T2 oficial)
 OTIMISTA;200;150;40;10;590;186;47;735;553;147;35;SIM;35;-5;"Avanço maior, mantendo 75/20/5; pressupõe turma maior ou reposição acima do observado.";baixa-média (exige ampliação não confirmada)
+RESTANTE_680_NOMINAL;145;107;29;9;540;175;46;680;510;136;34;NAO;;6;"Completa as 680 vagas nominais (510/136/34) descontando T1+T2 já convocados (535). Cenário matemático de preenchimento total das vagas; não é cronograma oficial.";"condicional (depende de ato administrativo para completar todas as 680; útil como teto nominal)"
