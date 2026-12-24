@@ -477,7 +477,7 @@ def painel(c):
       '<a href="#explicacao-%s">6. Explica&ccedil;&atilde;o da confus&atilde;o</a>'
       '<a href="#conclusao-%s">7. Conclus&atilde;o</a>'
       '<a href="#cr-%s">8. Cadastro de Reserva</a>'
-      '<a href="#previsao-%s">9. PREVIS&Atilde;O &mdash; T2 e T3</a></div>'
+      '<a href="#previsao-%s">9. PREVIS&Atilde;O &mdash; T3 com o restante dos candidatos</a></div>'
       % tuple([c["cid"]] * 9))
 
     # ---------------------------------------------------------------- 1
@@ -1106,7 +1106,7 @@ def painel(c):
 
     # ---------------------------------------------------------------- 9
     # ---------------------------------------------------------------- 9
-    # Dados para a ferramenta interativa de projecao (T2 e T3)
+    # Dados para a ferramenta interativa de projecao (T3 com o restante dos candidatos)
     import json as _json
     def _cand_t2(r):
         return {"c": r["c"], "pedido": r["pedido"], "nome": r["nome"],
