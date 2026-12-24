@@ -463,6 +463,7 @@ def painel(c):
       '<label class="ck"><input type="checkbox" class="f mod" value="PCD">PcD</label>'
       '<label class="ck"><input type="checkbox" class="f st" value="T1">T1</label>'
       '<label class="ck"><input type="checkbox" class="f st" value="T2">T2</label>'
+      '<label class="ck"><input type="checkbox" class="f st" value="NAO_T3">T3 Reconstruída</label>'
       '<label class="ck"><input type="checkbox" class="f st" value="DES">Desistentes</label>'
       '<label class="ck"><input type="checkbox" class="f st" value="NAO">N&atilde;o convocados</label>'
       '<span id="cont-%s"></span>'
