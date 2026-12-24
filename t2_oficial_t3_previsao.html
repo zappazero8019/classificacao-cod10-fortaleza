@@ -1,0 +1,115 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T2 Oficial + Previsão T3 — SimuladorSEAS</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;margin:24px;color:#222;max-width:1100px}
+h1{font-size:22px;margin:0 0 6px} h2{font-size:16px;margin:26px 0 8px;border-left:6px solid #1f4e78;padding-left:9px}
+.note{background:#fff8e1;border:1px solid #f0d060;border-left:6px solid #d4a017;padding:10px 12px;margin:10px 0;font-size:13px}
+.ok{background:#eef8ee;border:1px solid #b7d7b7;border-left:6px solid #2e7d32;padding:10px 12px;margin:10px 0;font-size:13px}
+.bad{background:#fdecea;border:1px solid #f5c6cb;border-left:6px solid #c00000;padding:10px 12px;margin:10px 0;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0} th{background:#1f4e78;color:#fff;padding:6px 8px;text-align:left} td{padding:5px 8px;border-bottom:1px solid #ddd}
+tr:nth-child(even){background:#f7f9fc} .n{text-align:center}
+small{color:#555}
+.kpi{display:inline-block;background:#f3f6fa;border:1px solid #d5dce5;border-radius:6px;padding:8px 12px;margin:4px 6px 4px 0;font-size:13px}
+.kpi b{font-size:16px;color:#1f4e78}
+</style></head><body>
+<p><a href="index.html">← Voltar ao SimuladorSEAS</a></p>
+<h1>T2 Oficial (DOE) + Previsão T3 — SimuladorSEAS</h1>
+<p><small>Atualizado em 21/12/2026. Dados oficiais da T2 incorporados; T3 projetada por cenários.</small></p>
+
+<div class="ok"><b>Fonte oficial (T2):</b> Diário Oficial do Estado do Ceará, Série 3, Ano XVIII, Nº 236, Fortaleza, 21 de dezembro de 2026, páginas 184–187. Edital nº 12/2026 – SEAS/SPS (assinado em 17/12/2026). Documento local: <code>D:\CF SEAS\DOE\T2 Oficial .pdf</code> (cópia de trabalho).</div>
+
+<h2>1) Resumo da T2 Oficial</h2>
+<table>
+<tr><th>Cidade</th><th class="n">Total</th><th class="n">Ampla</th><th class="n">Negro</th><th class="n">PCD</th><th class="n">Faixa Ampla</th><th class="n">Faixa Negro</th><th class="n">Faixa PCD</th></tr>
+<tr><td>FORTALEZA</td><td class='n'>160</td><td class='n'>120</td><td class='n'>32</td><td class='n'>8</td><td class='n'>288–425</td><td class='n'>113–144</td><td class='n'>32–39</td></tr><tr><td>SOBRAL</td><td class='n'>22</td><td class='n'>17</td><td class='n'>4</td><td class='n'>1</td><td class='n'>49–67</td><td class='n'>16–19</td><td class='n'>4–4</td></tr><tr><td>JUAZEIRO DO NORTE</td><td class='n'>66</td><td class='n'>56</td><td class='n'>7</td><td class='n'>3</td><td class='n'>44–109</td><td class='n'>19–25</td><td class='n'>6–8</td></tr>
+<tr style="font-weight:700;background:#eef4fb"><td>TOTAL</td><td class="n">248</td><td class="n">193</td><td class="n">43</td><td class="n">12</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+</table>
+<div class="note"><b>Fortaleza (T1+T2 acumulado):</b> 535 (Ampla 403, Negro 107, PCD 25). Restante nominal para completar 680 vagas (510/136/34): <b>145</b> (Ampla 107, Negro 29, PCD 9).</div>
+
+<h2>2) Previsão T3 — Fortaleza (cenários)</h2>
+<div class="note"><b>Metodologia:</b> projeção determinística por ordem de classificação em cada lista, excluindo qualquer pedido já convocado na T1 ou T2 oficial (qualquer segmento). Cenários: conservador/provável/otimista (±25% sobre o tamanho real da T2) + <b>complemento nominal das 680 vagas</b>. Não é média simples.</div>
+<table>
+<tr><th>Cenário</th><th class="n">Total T3</th><th class="n">A</th><th class="n">N</th><th class="n">P</th><th class="n">Últ. Ampla</th><th class="n">Últ. Negro</th><th class="n">Últ. PCD</th><th class="n">Acum. T1+T2+T3</th><th class="n">Samuel 181 entra?</th><th class="n">Dist. até 181</th><th>Confiança</th></tr>
+<tr>
+<td><b>CONSERVADOR</b></td>
+<td class='n'>120</td>
+<td class='n'>90</td>
+<td class='n'>24</td>
+<td class='n'>6</td>
+<td class='n'>521</td>
+<td class='n'><b>170</b></td>
+<td class='n'>43</td>
+<td class='n'>655</td>
+<td class='n' style='color:#8a6d00;font-weight:700'>NÃO</td>
+<td class='n'>+11</td>
+<td><small>média-baixa (depende de nova turma ocorrer; tamanho menor que T2)</small></td>
+</tr><tr>
+<td><b>PROVAVEL</b></td>
+<td class='n'>160</td>
+<td class='n'>120</td>
+<td class='n'>32</td>
+<td class='n'>8</td>
+<td class='n'>553</td>
+<td class='n'><b>178</b></td>
+<td class='n'>45</td>
+<td class='n'>695</td>
+<td class='n' style='color:#8a6d00;font-weight:700'>NÃO</td>
+<td class='n'>+3</td>
+<td><small>média (ancorado no tamanho real da T2 oficial)</small></td>
+</tr><tr>
+<td><b>OTIMISTA</b></td>
+<td class='n'>200</td>
+<td class='n'>150</td>
+<td class='n'>40</td>
+<td class='n'>10</td>
+<td class='n'>590</td>
+<td class='n'><b>186</b></td>
+<td class='n'>47</td>
+<td class='n'>735</td>
+<td class='n' style='color:#2e7d32;font-weight:700'>SIM</td>
+<td class='n'>-5</td>
+<td><small>baixa-média (exige ampliação não confirmada)</small></td>
+</tr><tr>
+<td><b>RESTANTE_680_NOMINAL</b></td>
+<td class='n'>145</td>
+<td class='n'>107</td>
+<td class='n'>29</td>
+<td class='n'>9</td>
+<td class='n'>540</td>
+<td class='n'><b>175</b></td>
+<td class='n'>46</td>
+<td class='n'>680</td>
+<td class='n' style='color:#8a6d00;font-weight:700'>NÃO</td>
+<td class='n'>+6</td>
+<td><small>condicional (depende de ato administrativo para completar todas as 680; útil como teto nominal)</small></td>
+</tr>
+</table>
+<p><small>* Distância positiva = faltam X posições na lista negra. Negativo/zero = alcança.</small></p>
+
+<h2>3) Situação individual — Samuel de Carvalho Abreu</h2>
+<div class="note">
+<div class="kpi">Nome<br><b>Samuel de Carvalho Abreu</b></div>
+<div class="kpi">Pedido<br><b>3528</b></div>
+<div class="kpi">Lista NEGRO<br><b>181</b></div>
+<div class="kpi">Geral<br><b>1272</b></div>
+<div class="kpi">Nota<br><b>233,5</b></div>
+</div>
+<table>
+<tr><th>Item</th><th>Valor</th></tr>
+<tr><td>Posição oficial confirmada (lista NEGRO, Fortaleza)</td><td><b>181</b></td></tr>
+<tr><td>Última NEGRO convocada T1 / T2 oficial</td><td>112 / 144</td></tr>
+<tr><td>Distância da borda T2 (144) até 181</td><td><b>37 posições</b> (numeração da lista); 35 remanescentes à frente</td></tr>
+<tr><td>Provável (160)</td><td><b>NÃO</b> (última 178; faltam 3)</td></tr>
+<tr><td>Restante nominal 680 (145)</td><td><b>NÃO</b> (última 175; faltam 6)</td></tr>
+<tr><td>Otimista (200)</td><td><b>SIM</b> (última 186)</td></tr>
+</table>
+<div class="bad"><b>Leitura honesta:</b> Samuel (NEGRO 181) está perto da borda, mas fora no cenário provável e também fora do complemento nominal das 680. Entra apenas no cenário otimista. Não é certeza: depende do tamanho real da T3, desistências/reposições e atos administrativos.</div>
+
+<h2>4) Limitações</h2>
+<ul>
+<li>Tamanho da T3 não publicado; cenários condicionais.</li>
+<li>Não modela desistências/reposições pós-T2, nem novas regras/atos.</li>
+<li>Remoção cruzada por pedido já convocado (consistente com T1/T2 observado).</li>
+</ul>
+<p><small>Conferir sempre contra o DOE. Nada aqui é convocação oficial.</small></p>
+</body></html>

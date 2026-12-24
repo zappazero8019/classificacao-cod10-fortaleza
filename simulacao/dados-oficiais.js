@@ -315,6 +315,8 @@
     var m;
     while ((m = re.exec(fonte))) marcas.push({ id: m[1], inicio: m.index });
     marcas.forEach(function (marca, i) {
+      // Apenas cidades oficiais possuem tabela de classificação; ignora painéis auxiliares
+      if (!/^(fortaleza|juazeiro|sobral)$/.test(marca.id)) return;
       var fim = i + 1 < marcas.length ? marcas[i + 1].inicio : fonte.length;
       dados[marca.id] = extrairCidade(marca.id, fonte.slice(marca.inicio, fim));
     });

@@ -1,0 +1,112 @@
+{
+  "metadata": {
+    "projeto": "SimuladorSEAS",
+    "data_geracao": "2026-12-21",
+    "escopo": "Fortaleza (cod 10) - previsão T3",
+    "base_oficial": [
+      "T1 - DOE (t1_doe.json, 375 convocações Fortaleza: 283/75/17)",
+      "T2 OFICIAL - Edital nº 12/2026, DOE CE 21/12/2026 pp.184-187 (160 convocações Fortaleza: 120/32/8)"
+    ],
+    "metodologia": "Projeção determinística por ordem de classificação dentro de cada lista (geral/negro/pcd), excluindo pedidos já convocados em T1 ou T2 oficial (qualquer segmento). Não usa média simples; ancora no tamanho real observado na T2 oficial e varia ±25% para cenários. Inclui cenário nominal de preenchimento das 680 vagas. Pressupõe manutenção das regras observadas: convocação por segmento com remoção cruzada de já convocados.",
+    "limitacoes": [
+      "Não modela desistências futuras, renúncias, reposições individuais ou novas regras administrativas.",
+      "Não antecipa mudança no tamanho da turma por ato futuro.",
+      "Candidatos chamados em um segmento ficam indisponíveis nos demais (observado: ex. Glaydson Alves da Silva chamou como PCD, não como NEGRO).",
+      "A ordem de aplicação entre segmentos em caso de simultaneidade não altera quem é elegível, apenas a contagem marginal em casos raros; simulamos AMPLA->NEGRO->PCD."
+    ]
+  },
+  "samuel": {
+    "nome": "Samuel de Carvalho Abreu",
+    "pedido": 3528,
+    "classificacao_geral_fortaleza": 1272,
+    "classificacao_negro_fortaleza": 181,
+    "segmento_geral": "NEGRO",
+    "condicao": "Regular",
+    "nota_total": "233,5",
+    "convocado_t1": false,
+    "convocado_t2_oficial": false,
+    "posicao_entre_negros_nao_convocados_inicio_t3": 36,
+    "negros_nao_convocados_antes_dele": 35,
+    "ultima_negro_t1": 112,
+    "ultima_negro_t2_oficial": 144,
+    "distancia_para_borda_t2": 37
+  },
+  "cenarios": [
+    {
+      "cenario": "CONSERVADOR",
+      "total_t3": 120,
+      "ampla_t3": 90,
+      "negro_t3": 24,
+      "pcd_t3": 6,
+      "ultima_ampla_geral": 521,
+      "ultima_negro": 170,
+      "ultima_pcd": 43,
+      "acumulado_total": 655,
+      "acumulado_ampla": 493,
+      "acumulado_negro": 131,
+      "acumulado_pcd": 31,
+      "samuel_convocado": "NAO",
+      "samuel_ordem_no_corte_negro": "",
+      "distancia_ultima_negro_ate_samuel": 11,
+      "premissas": "Menor avanço: ~75% do tamanho da T2 oficial; mesma proporção 75/20/5; sem reposições extras.",
+      "confianca": "média-baixa (depende de nova turma ocorrer; tamanho menor que T2)"
+    },
+    {
+      "cenario": "PROVAVEL",
+      "total_t3": 160,
+      "ampla_t3": 120,
+      "negro_t3": 32,
+      "pcd_t3": 8,
+      "ultima_ampla_geral": 553,
+      "ultima_negro": 178,
+      "ultima_pcd": 45,
+      "acumulado_total": 695,
+      "acumulado_ampla": 523,
+      "acumulado_negro": 139,
+      "acumulado_pcd": 33,
+      "samuel_convocado": "NAO",
+      "samuel_ordem_no_corte_negro": "",
+      "distancia_ultima_negro_ate_samuel": 3,
+      "premissas": "Repete o padrão observado na T2 oficial (160 convocações: 120/32/8).",
+      "confianca": "média (ancorado no tamanho real da T2 oficial)"
+    },
+    {
+      "cenario": "OTIMISTA",
+      "total_t3": 200,
+      "ampla_t3": 150,
+      "negro_t3": 40,
+      "pcd_t3": 10,
+      "ultima_ampla_geral": 590,
+      "ultima_negro": 186,
+      "ultima_pcd": 47,
+      "acumulado_total": 735,
+      "acumulado_ampla": 553,
+      "acumulado_negro": 147,
+      "acumulado_pcd": 35,
+      "samuel_convocado": "SIM",
+      "samuel_ordem_no_corte_negro": 35,
+      "distancia_ultima_negro_ate_samuel": -5,
+      "premissas": "Avanço maior, mantendo 75/20/5; pressupõe turma maior ou reposição acima do observado.",
+      "confianca": "baixa-média (exige ampliação não confirmada)"
+    },
+    {
+      "cenario": "RESTANTE_680_NOMINAL",
+      "total_t3": 145,
+      "ampla_t3": 107,
+      "negro_t3": 29,
+      "pcd_t3": 9,
+      "ultima_ampla_geral": 540,
+      "ultima_negro": 175,
+      "ultima_pcd": 46,
+      "acumulado_total": 680,
+      "acumulado_ampla": 510,
+      "acumulado_negro": 136,
+      "acumulado_pcd": 34,
+      "samuel_convocado": "NAO",
+      "samuel_ordem_no_corte_negro": "",
+      "distancia_ultima_negro_ate_samuel": 6,
+      "premissas": "Completa as 680 vagas nominais (510/136/34) descontando T1+T2 já convocados (535). Cenário matemático de preenchimento total das vagas; não é cronograma oficial.",
+      "confianca": "condicional (depende de ato administrativo para completar todas as 680; útil como teto nominal)"
+    }
+  ]
+}
