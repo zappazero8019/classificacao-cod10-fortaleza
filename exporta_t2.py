@@ -322,11 +322,65 @@ def prepara(cfg):
 
     aprov = [r for r in g if r["st"] in ("T1", "T2")]
     t2 = [r for r in g if r["st"] == "T2"]
-    # T3 Reconstruída: candidatos dentro das 680 vagas (LISTA) não convocados em T1 nem T2 Oficial
+    # T3 Reconstruída: candidatos dentro das vagas (LISTA) não convocados em T1 nem T2 Oficial
     t3 = [r for r in g if r["st"] == "NAO_T3"]
     des = [r for r in g if r["st"] == "DES"]
 
-    # --- CADASTRO DE RESERVA: geral fora das NV vagas (não está na LISTA) ---
+    # --- Calcular vagas remanescentes por segmento após T1 e T2 ---
+    # Contar candidatos da T1 dentro das vagas (c <= NV), usando lista efetiva.
+    # Candidatos dentro das vagas mas fora da LISTA ocupam vaga de AMPLA.
+    t1_consumo = {"AMPLA": 0, "NEGRO": 0, "PcD": 0}
+    for x in T1:
+        gr = x["gr"]
+        if gr["c"] <= NV:  # dentro das vagas
+            lst = x["lista"]
+            if lst in t1_consumo:
+                t1_consumo[lst] += 1
+            else:
+                t1_consumo["AMPLA"] += 1  # fora da LISTA mas dentro das vagas -> AMPLA
+
+    t2_consumo = {"AMPLA": 0, "NEGRO": 0, "PcD": 0}
+    for r in t2:
+        if r["c"] <= NV:  # dentro das vagas
+            lst = r["lista"]
+            if lst in t2_consumo:
+                t2_consumo[lst] += 1
+            else:
+                t2_consumo["AMPLA"] += 1  # fora da LISTA mas dentro das vagas -> AMPLA
+
+    # Manter contadores originais para retorno do dicionário (compatibilidade)
+    t1_por_lista = Counter(x["lista"] for x in T1)
+    t2_por_lista = Counter(r["lista"] for r in t2)
+
+    vagas_por_seg = {"AMPLA": NA, "NEGRO": NN, "PcD": NP}
+    vagas_remanescentes = {}
+    for lst in ("AMPLA", "NEGRO", "PcD"):
+        vagas_remanescentes[lst] = max(0, vagas_por_seg[lst] - t1_consumo[lst] - t2_consumo[lst])
+
+    # --- Filtrar T3 por vagas remanescentes por segmento ---
+    # Ordenar candidatos NAO_T3 de cada segmento por classificação geral (maior nota primeiro)
+    t3_por_segmento = {lst: [] for lst in ("AMPLA", "NEGRO", "PcD")}
+    t3_excedentes = []
+    for r in t3:
+        lst = r["lista"]
+        if lst in t3_por_segmento:
+            t3_por_segmento[lst].append(r)
+        else:
+            t3_excedentes.append(r)
+    novo_t3 = []
+    for lst in ("AMPLA", "NEGRO", "PcD"):
+        seg_t3 = t3_por_segmento[lst]
+        # Já vêm ordenados por classificação geral (de g)
+        limite = vagas_remanescentes[lst]
+        novo_t3.extend(seg_t3[:limite])
+        for r in seg_t3[limite:]:
+            r["st"] = "NAO"  # excedente vai para o CR
+            t3_excedentes.append(r)
+    t3 = novo_t3
+    t3.sort(key=lambda r: r["c"])
+
+    # --- CADASTRO DE RESERVA: geral fora das NV vagas (não está na LISTA)
+    #   mais excedentes da T3 que ultrapassam as vagas remanescentes ---
     cr = [r for r in g if r["st"] == "NAO"]
     for _i, _r in enumerate(cr, 1):
         _r["cr"] = "CR-%03d" % _i
@@ -340,8 +394,6 @@ def prepara(cfg):
         else:
             cr_seg["AMPLA"] += 1
 
-    t1_por_lista = Counter(x["lista"] for x in T1)
-    t2_por_lista = Counter(r["lista"] for r in t2)
     des_por_lista = Counter(r["lista"] for r in des)
     negros_ampla = [r for r in ampla if isneg(r)]
     pcd_na_ampla = [r for r in ampla if ispcd(r)]
